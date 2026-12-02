@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 225" fill="none">
+  <rect width="400" height="225" rx="12" fill="#FEF2F2"/>
+  <rect x="24" y="24" width="352" height="177" rx="10" fill="#FFFFFF" stroke="#FECACA" stroke-width="2"/>
+  <path d="M96 58l30 12v24c0 20-12.5 34-30 41-17.5-7-30-21-30-41V70l30-12z" fill="#FEE2E2" stroke="#DC2626" stroke-width="3"/>
+  <rect x="148" y="72" width="160" height="14" rx="7" fill="#991B1B"/>
+  <rect x="148" y="96" width="118" height="10" rx="5" fill="#FCA5A5"/>
+  <rect x="44" y="150" width="90" height="24" rx="12" fill="#FEE2E2"/>
+  <text x="89" y="166" text-anchor="middle" font-family="Arial, sans-serif" font-size="11" font-weight="700" fill="#991B1B">SECURITY</text>
+</svg>
