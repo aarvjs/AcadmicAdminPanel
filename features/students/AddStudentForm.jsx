@@ -1,15 +1,19 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Info, Mail, Phone, User, Tag, Coins } from "lucide-react";
 import PageHeader from "@/components/common/PageHeader";
 import Input from "@/components/common/Input";
 import Button from "@/components/common/Button";
-import { COURSES } from "@/lib/mockData";
+import {
+  createStudentViaFunction,
+  fetchCollection,
+} from "@/lib/services/adminFirestoreService";
 import { isValidEmail, isValidPhone, validateRequired } from "@/utils/validators";
 
 export default function AddStudentForm() {
+  const [courses, setCourses] = useState([]);
   const [form, setForm] = useState({
     fullName: "",
     email: "",
@@ -19,10 +23,19 @@ export default function AddStudentForm() {
     courseId: "",
   });
   const [errors, setErrors] = useState({});
-  const [validatedPreview, setValidatedPreview] = useState(null);
+  const [submitError, setSubmitError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [createdResult, setCreatedResult] = useState(null);
 
-  const handleSubmit = (e) => {
+  useEffect(() => {
+    fetchCollection("courses")
+      .then((rows) => setCourses(rows.filter((c) => c.status === "Active")))
+      .catch(() => {});
+  }, []);
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    setSubmitError("");
     const nextErrors = {};
 
     const nameErr = validateRequired(form.fullName, "Full name");
@@ -50,14 +63,39 @@ export default function AddStudentForm() {
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
-    setValidatedPreview({ ...form });
+    try {
+      setSubmitting(true);
+      const res = await createStudentViaFunction({
+        fullName: form.fullName.trim(),
+        email: form.email.trim(),
+        mobile: form.mobile.trim(),
+        referralCode: form.referralCode.trim(),
+        initialPoints: form.initialPoints ? Number(form.initialPoints) : 0,
+        courseId: form.courseId,
+      });
+      setCreatedResult(res);
+      setForm({
+        fullName: "",
+        email: "",
+        mobile: "",
+        referralCode: "",
+        initialPoints: "",
+        courseId: "",
+      });
+    } catch (err) {
+      setSubmitError(
+        err?.message || "Unable to create student account via Firebase."
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <div className="space-y-6 max-w-3xl">
       <PageHeader
         title="Add New Student"
-        subtitle="Create a student profile for academy enrollment and student app access."
+        subtitle="Provision a student account directly through Firebase Cloud Functions."
         actions={
           <Link href="/students">
             <Button variant="secondary">
@@ -71,9 +109,15 @@ export default function AddStudentForm() {
       <div className="rounded-xl bg-violet-50 border border-violet-200 p-4 flex items-start gap-3">
         <Info className="w-4 h-4 text-violet-700 shrink-0 mt-0.5" />
         <p className="text-xs sm:text-sm text-violet-900 leading-relaxed">
-          Students created here will access the student mobile application using their registered email or mobile number through the configured authentication flow. No login credentials are generated or exposed in the admin UI.
+          Student accounts are provisioned securely via Firebase Admin SDK. No plaintext passwords are stored or exposed; the student sets their own password via the generated activation link before signing into the Flutter app.
         </p>
       </div>
+
+      {submitError && (
+        <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-700">
+          {submitError}
+        </div>
+      )}
 
       <form
         onSubmit={handleSubmit}
@@ -148,10 +192,10 @@ export default function AddStudentForm() {
             id="course-assignment"
             value={form.courseId}
             onChange={(e) => setForm({ ...form, courseId: e.target.value })}
-            className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600"
+            className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-violet-600"
           >
             <option value="">No initial course assigned</option>
-            {COURSES.map((course) => (
+            {courses.map((course) => (
               <option key={course.id} value={course.id}>
                 {course.title} ({course.duration})
               </option>
@@ -163,18 +207,37 @@ export default function AddStudentForm() {
           <Link href="/students">
             <Button variant="secondary">Cancel</Button>
           </Link>
-          <Button type="submit">Validate Student Form</Button>
+          <Button type="submit" disabled={submitting}>
+            {submitting ? "Creating Student..." : "Create Student Account"}
+          </Button>
         </div>
       </form>
 
-      {validatedPreview && (
-        <div className="bg-white rounded-xl border border-violet-200 p-5 space-y-2">
-          <h3 className="text-sm font-semibold text-slate-900">
-            Form Ready for Integration
+      {createdResult && (
+        <div className="bg-white rounded-xl border border-emerald-200 p-5 space-y-2">
+          <h3 className="text-sm font-semibold text-emerald-900">
+            Student Account Provisioned
           </h3>
           <p className="text-xs text-slate-600">
-            Validated profile for <strong>{validatedPreview.fullName}</strong> ({validatedPreview.email}, {validatedPreview.mobile}). Connect the backend student provisioning API to persist records.
+            Student ID: <strong>{createdResult.studentId}</strong> • Referral Code:{" "}
+            <strong className="font-mono">{createdResult.referralCode}</strong>
           </p>
+          {createdResult.passwordSetupLink ? (
+            <div className="pt-1">
+              <p className="text-xs text-slate-500 mb-1">
+                Password Setup Link (share securely with student):
+              </p>
+              <code className="block p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] break-all text-slate-700">
+                {createdResult.passwordSetupLink}
+              </code>
+            </div>
+          ) : createdResult.passwordSetupEmailSentTo ? (
+            <p className="text-xs text-emerald-700">
+              A password setup email has been sent to{" "}
+              <strong>{createdResult.passwordSetupEmailSentTo}</strong> so the
+              student can set their password and sign into the Flutter app.
+            </p>
+          ) : null}
         </div>
       )}
     </div>

@@ -1,20 +1,28 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { Eye, EyeOff, Lock, ArrowLeft } from "lucide-react";
 import Input from "@/components/common/Input";
 import Button from "@/components/common/Button";
+import { completePasswordReset } from "@/lib/services/authService";
 import { validatePassword } from "@/utils/validators";
 
-export default function ResetPasswordPage() {
+function ResetPasswordForm() {
+  const searchParams = useSearchParams();
+  const oobCode = searchParams.get("oobCode") || "";
+
   const [form, setForm] = useState({ password: "", confirmPassword: "" });
   const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState({});
-  const [validated, setValidated] = useState(false);
+  const [submitError, setSubmitError] = useState("");
+  const [completed, setCompleted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    setSubmitError("");
     const nextErrors = {};
     const pwErr = validatePassword(form.password);
     if (pwErr) nextErrors.password = pwErr;
@@ -23,7 +31,23 @@ export default function ResetPasswordPage() {
     }
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
-    setValidated(true);
+
+    if (!oobCode) {
+      setSubmitError(
+        "Reset code is missing from the URL. Please open the link sent to your email."
+      );
+      return;
+    }
+
+    try {
+      setSubmitting(true);
+      await completePasswordReset(oobCode, form.password);
+      setCompleted(true);
+    } catch (err) {
+      setSubmitError(err?.message || "Unable to reset password.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -35,17 +59,23 @@ export default function ResetPasswordPage() {
         </p>
       </div>
 
-      {validated ? (
-        <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-3">
-          <p className="text-sm font-medium text-slate-900">
-            Password Validation Complete
+      {submitError && (
+        <div className="mb-4 rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-700">
+          {submitError}
+        </div>
+      )}
+
+      {completed ? (
+        <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-4 space-y-3">
+          <p className="text-sm font-medium text-emerald-900">
+            Password Updated
           </p>
-          <p className="text-xs text-slate-600">
-            Your new password meets complexity rules. Backend token verification will finalize the update when connected.
+          <p className="text-xs text-emerald-800">
+            Your password has been updated. You can now sign in with your new password.
           </p>
           <Link
             href="/login"
-            className="inline-flex text-xs font-semibold text-violet-600 hover:underline"
+            className="inline-flex text-xs font-semibold text-violet-700 hover:underline"
           >
             Go to Admin Login →
           </Link>
@@ -88,8 +118,13 @@ export default function ResetPasswordPage() {
               setForm({ ...form, confirmPassword: e.target.value })
             }
           />
-          <Button type="submit" className="w-full" size="lg">
-            Update Password
+          <Button
+            type="submit"
+            className="w-full"
+            size="lg"
+            disabled={submitting}
+          >
+            {submitting ? "Updating..." : "Update Password"}
           </Button>
         </form>
       )}
@@ -104,5 +139,17 @@ export default function ResetPasswordPage() {
         </Link>
       </div>
     </div>
+  );
+}
+
+export default function ResetPasswordPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="bg-white rounded-2xl border border-slate-200 p-8 h-64 animate-pulse" />
+      }
+    >
+      <ResetPasswordForm />
+    </Suspense>
   );
 }

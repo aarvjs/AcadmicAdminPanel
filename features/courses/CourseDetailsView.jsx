@@ -1,7 +1,7 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import Image from "next/image";
 import { ArrowLeft, Users, ShoppingBag, Coins, IndianRupee } from "lucide-react";
 import PageHeader from "@/components/common/PageHeader";
 import StatCard from "@/components/common/StatCard";
@@ -9,11 +9,52 @@ import StatusBadge from "@/components/common/StatusBadge";
 import DataTable from "@/components/common/DataTable";
 import Avatar from "@/components/common/Avatar";
 import Button from "@/components/common/Button";
-import { COURSES, STUDENTS } from "@/lib/mockData";
+import {
+  fetchCollection,
+  fetchCourseById,
+} from "@/lib/services/adminFirestoreService";
 import { formatCurrency, formatDate } from "@/utils/formatters";
 
 export default function CourseDetailsView({ courseId }) {
-  const course = COURSES.find((c) => c.id === courseId);
+  const [course, setCourse] = useState(null);
+  const [enrolledStudents, setEnrolledStudents] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      try {
+        setLoading(true);
+        const [courseDoc, allStudents] = await Promise.all([
+          fetchCourseById(courseId),
+          fetchCollection("students"),
+        ]);
+        if (!active) return;
+        setCourse(courseDoc);
+        if (courseDoc) {
+          setEnrolledStudents(
+            allStudents.filter(
+              (s) =>
+                Array.isArray(s.enrolledCourses) &&
+                s.enrolledCourses.includes(courseDoc.title)
+            )
+          );
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    load();
+    return () => {
+      active = false;
+    };
+  }, [courseId]);
+
+  if (loading) {
+    return (
+      <div className="h-64 bg-white rounded-xl border border-slate-200 animate-pulse" />
+    );
+  }
 
   if (!course) {
     return (
@@ -27,10 +68,6 @@ export default function CourseDetailsView({ courseId }) {
       </div>
     );
   }
-
-  const enrolledStudents = STUDENTS.filter((s) =>
-    s.enrolledCourses.includes(course.title)
-  );
 
   return (
     <div className="space-y-6">
@@ -47,53 +84,46 @@ export default function CourseDetailsView({ courseId }) {
         }
       />
 
-      <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-2xs flex flex-col md:flex-row gap-6">
-        <div className="relative w-full md:w-64 h-40 rounded-xl overflow-hidden border border-slate-200 shrink-0 bg-slate-50">
-          <Image
-            src={course.thumbnail}
-            alt={course.title}
-            fill
-            className="object-cover"
-          />
+      <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-2xs space-y-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <StatusBadge status={course.status || "Active"} />
+          <span className="text-xs font-medium text-slate-500">
+            Duration: {course.duration}
+          </span>
+          <span className="text-xs font-medium text-slate-500">
+            • Price: {formatCurrency(course.price)}
+          </span>
+          <span className="text-xs font-medium text-violet-700">
+            • Purchase Reward: {course.purchaseRewardPoints || 0} pts
+          </span>
         </div>
-        <div className="flex-1 space-y-3">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <StatusBadge status={course.status} />
-            <span className="text-xs font-medium text-slate-500">
-              Duration: {course.duration}
-            </span>
-            <span className="text-xs font-medium text-slate-500">
-              • Price: {formatCurrency(course.price)}
-            </span>
-          </div>
-          <p className="text-sm text-slate-700 leading-relaxed">
-            {course.fullDescription}
-          </p>
-        </div>
+        <p className="text-sm text-slate-700 leading-relaxed">
+          {course.fullDescription}
+        </p>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <StatCard
           label="Enrolled Students"
-          value={course.enrolledCount}
+          value={course.enrolledCount || 0}
           icon={Users}
           accent="violet"
         />
         <StatCard
           label="Total Purchases"
-          value={course.purchasesCount}
+          value={course.purchasesCount || 0}
           icon={ShoppingBag}
           accent="blue"
         />
         <StatCard
           label="Revenue Overview"
-          value={formatCurrency(course.revenue)}
+          value={formatCurrency(course.revenue || 0)}
           icon={IndianRupee}
           accent="emerald"
         />
         <StatCard
-          label="Course Reward Points"
-          value={`${course.rewardPoints} pts`}
+          label="Required Points"
+          value={`${course.requiredPoints || course.rewardPoints || 0} pts`}
           icon={Coins}
           accent="amber"
         />
@@ -129,16 +159,16 @@ export default function CourseDetailsView({ courseId }) {
             {
               key: "attendancePercentage",
               header: "Attendance",
-              render: (row) => `${row.attendancePercentage}%`,
+              render: (row) => `${row.attendancePercentage || 0}%`,
             },
             {
               key: "status",
               header: "Status",
-              render: (row) => <StatusBadge status={row.status} />,
+              render: (row) => <StatusBadge status={row.status || "Active"} />,
             },
           ]}
           data={enrolledStudents}
-          emptyTitle="No students enrolled in this sample view"
+          emptyTitle="No students enrolled yet"
           emptyDescription="Enrolled student records for this course will appear here."
         />
       </div>

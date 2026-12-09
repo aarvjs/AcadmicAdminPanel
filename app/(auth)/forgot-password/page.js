@@ -5,14 +5,16 @@ import Link from "next/link";
 import { Mail, ArrowLeft } from "lucide-react";
 import Input from "@/components/common/Input";
 import Button from "@/components/common/Button";
+import { requestAdminPasswordReset } from "@/lib/services/authService";
 import { isValidEmail } from "@/utils/validators";
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
   const [error, setError] = useState("");
-  const [submitted, setSubmitted] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     if (!email.trim()) {
       setError("Email address is required");
@@ -23,7 +25,16 @@ export default function ForgotPasswordPage() {
       return;
     }
     setError("");
-    setSubmitted(true);
+
+    try {
+      setSubmitting(true);
+      await requestAdminPasswordReset(email);
+      setSent(true);
+    } catch (err) {
+      setError(err?.message || "Unable to send password reset email.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -31,26 +42,18 @@ export default function ForgotPasswordPage() {
       <div className="mb-6">
         <h2 className="text-xl font-semibold text-slate-900">Forgot Password</h2>
         <p className="text-sm text-slate-500 mt-1">
-          Enter your administrator email to request a password reset link.
+          Enter your administrator email to receive a password reset link.
         </p>
       </div>
 
-      {submitted ? (
-        <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 space-y-3">
-          <p className="text-sm font-medium text-slate-900">
-            Reset Request Preview
+      {sent ? (
+        <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-4 space-y-2">
+          <p className="text-sm font-medium text-emerald-900">
+            Reset Email Sent
           </p>
-          <p className="text-xs text-slate-600 leading-relaxed">
-            Once the authentication service is connected, a password reset link will be dispatched to <strong>{email}</strong>.
+          <p className="text-xs text-emerald-800 leading-relaxed">
+            If an administrator account exists for <strong>{email}</strong>, a password reset link has been sent to that inbox.
           </p>
-          <div className="flex items-center gap-4 pt-1">
-            <Link
-              href="/reset-password"
-              className="text-xs font-semibold text-violet-600 hover:underline"
-            >
-              Preview Reset Password Screen →
-            </Link>
-          </div>
         </div>
       ) : (
         <form onSubmit={handleSubmit} noValidate className="space-y-4">
@@ -67,8 +70,13 @@ export default function ForgotPasswordPage() {
               if (error) setError("");
             }}
           />
-          <Button type="submit" className="w-full" size="lg">
-            Continue
+          <Button
+            type="submit"
+            className="w-full"
+            size="lg"
+            disabled={submitting}
+          >
+            {submitting ? "Sending..." : "Send Reset Link"}
           </Button>
         </form>
       )}

@@ -4,10 +4,15 @@ import Link from "next/link";
 import { Menu, Bell, Search } from "lucide-react";
 import { useState } from "react";
 import Avatar from "@/components/common/Avatar";
-import { INITIAL_ADMIN_SETTINGS, RECENT_ACTIVITIES } from "@/lib/mockData";
+import { useAdminAuth } from "@/components/auth/AdminAuthGuard";
 
 export default function Header({ onOpenMobileMenu }) {
+  const { user, profile } = useAdminAuth();
   const [showNotifications, setShowNotifications] = useState(false);
+
+  const adminName =
+    profile?.name || user?.displayName || user?.email || "Administrator";
+  const adminRole = profile?.roleTitle || "Administrator";
 
   return (
     <header className="h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-4 shrink-0 sticky top-0 z-30">
@@ -43,10 +48,10 @@ export default function Header({ onOpenMobileMenu }) {
           </button>
 
           {showNotifications && (
-            <div className="absolute right-0 mt-2 w-80 bg-white rounded-xl border border-slate-200 shadow-lg p-3 z-40">
+            <div className="absolute right-0 mt-2 w-72 bg-white rounded-xl border border-slate-200 shadow-lg p-3 z-40">
               <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-100">
                 <p className="text-xs font-semibold text-slate-900">
-                  Recent Activity Alerts
+                  Admin Alerts
                 </p>
                 <button
                   type="button"
@@ -56,14 +61,16 @@ export default function Header({ onOpenMobileMenu }) {
                   Close
                 </button>
               </div>
-              <div className="space-y-2.5 max-h-64 overflow-y-auto">
-                {RECENT_ACTIVITIES.map((item) => (
-                  <div key={item.id} className="text-xs">
-                    <p className="font-medium text-slate-800">{item.title}</p>
-                    <p className="text-slate-500 mt-0.5">{item.detail}</p>
-                    <p className="text-[11px] text-slate-400 mt-0.5">{item.time}</p>
-                  </div>
-                ))}
+              <p className="text-xs text-slate-500 py-2">
+                Review pending task submissions and prize redemptions from the respective modules.
+              </p>
+              <div className="flex gap-3 pt-1 text-xs font-medium text-violet-700">
+                <Link href="/tasks" onClick={() => setShowNotifications(false)}>
+                  Tasks
+                </Link>
+                <Link href="/rewards" onClick={() => setShowNotifications(false)}>
+                  Redemptions
+                </Link>
               </div>
             </div>
           )}
@@ -73,13 +80,13 @@ export default function Header({ onOpenMobileMenu }) {
           href="/profile"
           className="flex items-center gap-2.5 pl-2 pr-1 py-1 rounded-lg hover:bg-slate-50 transition-colors"
         >
-          <Avatar name={INITIAL_ADMIN_SETTINGS.adminName} size="sm" />
+          <Avatar name={adminName} size="sm" />
           <div className="hidden md:block text-left">
             <p className="text-xs font-semibold text-slate-900 leading-tight">
-              {INITIAL_ADMIN_SETTINGS.adminName}
+              {adminName}
             </p>
             <p className="text-[11px] text-slate-500 leading-tight">
-              {INITIAL_ADMIN_SETTINGS.adminRole}
+              {adminRole}
             </p>
           </div>
         </Link>

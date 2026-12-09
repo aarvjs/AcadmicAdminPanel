@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, RotateCcw } from "lucide-react";
 import {
@@ -17,29 +17,58 @@ import DataTable from "@/components/common/DataTable";
 import StatusBadge from "@/components/common/StatusBadge";
 import Button from "@/components/common/Button";
 import { useIsClient } from "@/hooks/useIsClient";
-import { ATTENDANCE_RECORDS, COURSES } from "@/lib/mockData";
+import { fetchCollection } from "@/lib/services/adminFirestoreService";
 import { formatDate } from "@/utils/formatters";
 
 export default function AttendanceReportsView() {
   const mounted = useIsClient();
+  const [records, setRecords] = useState([]);
+  const [courses, setCourses] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
   const [courseFilter, setCourseFilter] = useState("All");
   const [statusFilter, setStatusFilter] = useState("All");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
 
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      try {
+        setLoading(true);
+        const [attRows, courseRows] = await Promise.all([
+          fetchCollection("attendance", "date"),
+          fetchCollection("courses"),
+        ]);
+        if (!active) return;
+        setRecords(attRows);
+        setCourses(courseRows);
+      } catch (err) {
+        if (active) setError(err?.message || "Failed to load attendance logs.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    load();
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const filtered = useMemo(() => {
-    return ATTENDANCE_RECORDS.filter((r) => {
+    return records.filter((r) => {
       const matchesCourse = courseFilter === "All" || r.course === courseFilter;
       const matchesStatus = statusFilter === "All" || r.status === statusFilter;
-      const matchesFrom = !dateFrom || r.date >= dateFrom;
-      const matchesTo = !dateTo || r.date <= dateTo;
+      const matchesFrom = !dateFrom || (r.date || "") >= dateFrom;
+      const matchesTo = !dateTo || (r.date || "") <= dateTo;
       return matchesCourse && matchesStatus && matchesFrom && matchesTo;
     });
-  }, [courseFilter, statusFilter, dateFrom, dateTo]);
+  }, [records, courseFilter, statusFilter, dateFrom, dateTo]);
 
   const chartData = useMemo(() => {
-    return filtered.map((r) => ({
-      name: r.studentName.split(" ")[0],
+    return filtered.slice(0, 10).map((r) => ({
+      name: (r.studentName || "Student").split(" ")[0],
       percentage: r.totalClasses
         ? Math.round((r.presentDays / r.totalClasses) * 100)
         : 0,
@@ -77,7 +106,7 @@ export default function AttendanceReportsView() {
             aria-label="Filter report by course"
           >
             <option value="All">All Courses</option>
-            {COURSES.map((c) => (
+            {courses.map((c) => (
               <option key={c.id} value={c.title}>
                 {c.title}
               </option>
@@ -152,6 +181,8 @@ export default function AttendanceReportsView() {
       )}
 
       <DataTable
+        loading={loading}
+        error={error}
         columns={[
           { key: "studentName", header: "Student" },
           { key: "course", header: "Course" },

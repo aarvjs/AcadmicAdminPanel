@@ -1,3 +1,6 @@
+"use client";
+
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import PageHeader from "@/components/common/PageHeader";
@@ -5,11 +8,52 @@ import Avatar from "@/components/common/Avatar";
 import StatusBadge from "@/components/common/StatusBadge";
 import Button from "@/components/common/Button";
 import DataTable from "@/components/common/DataTable";
-import { POINTS_TRANSACTIONS, REFERRALS } from "@/lib/mockData";
+import {
+  fetchCollection,
+  fetchReferralById,
+} from "@/lib/services/adminFirestoreService";
 import { formatDate } from "@/utils/formatters";
 
 export default function ReferralDetailsView({ referralId }) {
-  const referral = REFERRALS.find((r) => r.id === referralId);
+  const [referral, setReferral] = useState(null);
+  const [history, setHistory] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      try {
+        setLoading(true);
+        const [refDoc, txRows] = await Promise.all([
+          fetchReferralById(referralId),
+          fetchCollection("pointTransactions"),
+        ]);
+        if (!active) return;
+        setReferral(refDoc);
+        if (refDoc) {
+          setHistory(
+            txRows.filter(
+              (t) =>
+                t.studentId === refDoc.referringStudentId &&
+                t.referenceId === refDoc.referredStudentId
+            )
+          );
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    load();
+    return () => {
+      active = false;
+    };
+  }, [referralId]);
+
+  if (loading) {
+    return (
+      <div className="h-64 bg-white rounded-xl border border-slate-200 animate-pulse" />
+    );
+  }
 
   if (!referral) {
     return (
@@ -23,12 +67,6 @@ export default function ReferralDetailsView({ referralId }) {
       </div>
     );
   }
-
-  const relatedHistory = POINTS_TRANSACTIONS.filter(
-    (t) =>
-      t.studentId === referral.referringStudentId &&
-      t.activity.toLowerCase().includes("referral")
-  );
 
   return (
     <div className="space-y-6 max-w-4xl">
@@ -45,7 +83,6 @@ export default function ReferralDetailsView({ referralId }) {
         }
       />
 
-      {/* Relationship Card */}
       <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-2xs space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -79,7 +116,7 @@ export default function ReferralDetailsView({ referralId }) {
           <div className="flex flex-col items-center justify-center text-center py-2">
             <ArrowRight className="w-5 h-5 text-violet-600 hidden md:block" />
             <span className="mt-1 px-2.5 py-0.5 rounded-full bg-violet-100 text-violet-700 text-xs font-semibold">
-              {referral.pointsAwarded} pts awarded
+              {referral.pointsAwarded || 0} pts awarded
             </span>
           </div>
 
@@ -106,7 +143,7 @@ export default function ReferralDetailsView({ referralId }) {
           <div>
             <p className="text-xs text-slate-500">Registration Date</p>
             <p className="font-medium text-slate-900 mt-0.5">
-              {formatDate(referral.registrationDate)}
+              {formatDate(referral.createdAtIso)}
             </p>
           </div>
           <div>
@@ -142,15 +179,15 @@ export default function ReferralDetailsView({ referralId }) {
               ),
             },
             {
-              key: "date",
+              key: "createdAtIso",
               header: "Date",
-              render: (r) => formatDate(r.date),
+              render: (r) => formatDate(r.createdAtIso),
             },
             { key: "description", header: "Description" },
           ]}
-          data={relatedHistory}
+          data={history}
           emptyTitle="No reward transactions logged yet"
-          emptyDescription="Points transactions for this referral will appear here once admission is completed."
+          emptyDescription="Points transactions for this referral will appear here once qualified."
         />
       </div>
     </div>

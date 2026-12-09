@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { Coins, SlidersHorizontal, Users, Pencil, Power } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Coins, SlidersHorizontal, Users, Pencil, Power, Plus } from "lucide-react";
 import PageHeader from "@/components/common/PageHeader";
 import StatCard from "@/components/common/StatCard";
 import DataTable from "@/components/common/DataTable";
@@ -11,11 +11,10 @@ import Input from "@/components/common/Input";
 import Modal from "@/components/common/Modal";
 import Avatar from "@/components/common/Avatar";
 import {
-  DASHBOARD_METRICS,
-  POINTS_RULES,
-  POINTS_TRANSACTIONS,
-  STUDENTS,
-} from "@/lib/mockData";
+  adjustWalletPointsViaFunction,
+  fetchCollection,
+  savePointRule,
+} from "@/lib/services/adminFirestoreService";
 import { formatDate, formatNumber } from "@/utils/formatters";
 
 const TABS = [
@@ -27,12 +26,17 @@ const TABS = [
 
 export default function PointsView() {
   const [activeTab, setActiveTab] = useState("rules");
-  const [rules, setRules] = useState(POINTS_RULES);
-  const [transactions, setTransactions] = useState(POINTS_TRANSACTIONS);
-  const [studentBalances, setStudentBalances] = useState(STUDENTS);
+  const [rules, setRules] = useState([]);
+  const [transactions, setTransactions] = useState([]);
+  const [students, setStudents] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
+  const [ruleModalOpen, setRuleModalOpen] = useState(false);
   const [editingRule, setEditingRule] = useState(null);
   const [ruleForm, setRuleForm] = useState({
+    category: "Course Purchase",
     activityName: "",
     points: "",
     description: "",
@@ -40,7 +44,7 @@ export default function PointsView() {
   });
 
   const [adjustForm, setAdjustForm] = useState({
-    studentId: STUDENTS[0].id,
+    studentId: "",
     action: "add",
     points: "",
     reason: "",
@@ -48,43 +52,115 @@ export default function PointsView() {
   const [adjustError, setAdjustError] = useState("");
   const [confirmAdjustOpen, setConfirmAdjustOpen] = useState(false);
 
-  const toggleRule = (id) => {
+  async function refreshPoints() {
+    try {
+      const [ruleRows, txRows, studentRows] = await Promise.all([
+        fetchCollection("pointRules"),
+        fetchCollection("pointTransactions"),
+        fetchCollection("students"),
+      ]);
+      setRules(ruleRows);
+      setTransactions(txRows);
+      setStudents(studentRows);
+    } catch (err) {
+      setError(err?.message || "Failed to load points data.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      fetchCollection("pointRules"),
+      fetchCollection("pointTransactions"),
+      fetchCollection("students"),
+    ])
+      .then(([ruleRows, txRows, studentRows]) => {
+        if (!active) return;
+        setRules(ruleRows);
+        setTransactions(txRows);
+        setStudents(studentRows);
+        if (studentRows.length > 0) {
+          setAdjustForm((prev) => ({
+            ...prev,
+            studentId: prev.studentId || studentRows[0].id,
+          }));
+        }
+      })
+      .catch((err) => {
+        if (active) setError(err?.message || "Failed to load points data.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const toggleRule = async (rule) => {
+    const nextEnabled = !rule.enabled;
+    await savePointRule(rule.id, { enabled: nextEnabled });
     setRules((prev) =>
-      prev.map((r) => (r.id === id ? { ...r, enabled: !r.enabled } : r))
+      prev.map((r) => (r.id === rule.id ? { ...r, enabled: nextEnabled } : r))
     );
   };
 
-  const openEditRule = (rule) => {
+  const openRuleModal = (rule = null) => {
     setEditingRule(rule);
-    setRuleForm({
-      activityName: rule.activityName,
-      points: String(rule.points),
-      description: rule.description,
-      enabled: rule.enabled,
-    });
+    setRuleForm(
+      rule
+        ? {
+            category: rule.category || "Course Purchase",
+            activityName: rule.activityName || "",
+            points: String(rule.points || 0),
+            description: rule.description || "",
+            enabled: rule.enabled !== false,
+          }
+        : {
+            category: "Course Purchase",
+            activityName: "",
+            points: "",
+            description: "",
+            enabled: true,
+          }
+    );
+    setRuleModalOpen(true);
   };
 
-  const saveRule = (e) => {
+  const saveRule = async (e) => {
     e.preventDefault();
-    if (!editingRule || !ruleForm.activityName.trim()) return;
-    setRules((prev) =>
-      prev.map((r) =>
-        r.id === editingRule.id
-          ? {
-              ...r,
-              activityName: ruleForm.activityName,
-              points: Number(ruleForm.points) || 0,
-              description: ruleForm.description,
-              enabled: ruleForm.enabled,
-            }
-          : r
-      )
-    );
-    setEditingRule(null);
+    if (!ruleForm.activityName.trim()) return;
+    setSubmitting(true);
+    try {
+      const payload = {
+        category: ruleForm.category,
+        activityName: ruleForm.activityName.trim(),
+        points: Number(ruleForm.points) || 0,
+        description: ruleForm.description.trim(),
+        enabled: ruleForm.enabled,
+      };
+      const id = await savePointRule(editingRule?.id || null, payload);
+      if (editingRule) {
+        setRules((prev) =>
+          prev.map((r) => (r.id === editingRule.id ? { ...r, ...payload } : r))
+        );
+      } else {
+        setRules((prev) => [{ id, ...payload }, ...prev]);
+      }
+      setRuleModalOpen(false);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleOpenAdjustConfirm = (e) => {
     e.preventDefault();
+    if (!adjustForm.studentId) {
+      setAdjustError("Please select a student");
+      return;
+    }
     const pts = Number(adjustForm.points);
     if (!pts || pts <= 0) {
       setAdjustError("Enter a valid positive number of points");
@@ -98,62 +174,53 @@ export default function PointsView() {
     setConfirmAdjustOpen(true);
   };
 
-  const applyManualAdjustment = () => {
-    const pts = Number(adjustForm.points);
-    const targetStudent = studentBalances.find(
-      (s) => s.id === adjustForm.studentId
-    );
-    if (!targetStudent) return;
-
-    setStudentBalances((prev) =>
-      prev.map((s) =>
-        s.id === targetStudent.id
-          ? {
-              ...s,
-              totalPoints:
-                adjustForm.action === "add"
-                  ? s.totalPoints + pts
-                  : Math.max(0, s.totalPoints - pts),
-            }
-          : s
-      )
-    );
-
-    const newTxn = {
-      id: `TXN-${510 + transactions.length}`,
-      studentId: targetStudent.id,
-      studentName: targetStudent.name,
-      activity:
-        adjustForm.action === "add"
-          ? "Manual Credit (Preview)"
-          : "Manual Deduction (Preview)",
-      pointsEarned: adjustForm.action === "add" ? pts : 0,
-      pointsDeducted: adjustForm.action === "deduct" ? pts : 0,
-      date: "2025-11-28",
-      description: adjustForm.reason.trim(),
-    };
-
-    setTransactions((prev) => [newTxn, ...prev]);
-    setAdjustForm({ ...adjustForm, points: "", reason: "" });
-    setConfirmAdjustOpen(false);
-    setActiveTab("history");
+  const applyManualAdjustment = async () => {
+    try {
+      setSubmitting(true);
+      await adjustWalletPointsViaFunction({
+        studentId: adjustForm.studentId,
+        action: adjustForm.action,
+        points: Number(adjustForm.points),
+        reason: adjustForm.reason.trim(),
+        idempotencyKey: `${adjustForm.studentId}_${Date.now()}`,
+      });
+      setAdjustForm((prev) => ({ ...prev, points: "", reason: "" }));
+      setConfirmAdjustOpen(false);
+      await refreshPoints();
+      setActiveTab("history");
+    } catch (err) {
+      setAdjustError(err?.message || "Failed to adjust wallet balance.");
+      setConfirmAdjustOpen(false);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
-  const selectedStudent = studentBalances.find(
-    (s) => s.id === adjustForm.studentId
+  const totalDistributed = transactions.reduce(
+    (sum, t) => sum + Number(t.pointsEarned || 0),
+    0
   );
+  const selectedStudent = students.find((s) => s.id === adjustForm.studentId);
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Points Management"
-        subtitle="Configure point-earning rules, apply manual adjustments, and audit transaction history."
+        subtitle="Configure point-earning rules, apply atomic manual adjustments, and audit wallet transactions."
+        actions={
+          activeTab === "rules" ? (
+            <Button onClick={() => openRuleModal(null)}>
+              <Plus className="w-4 h-4" />
+              Add Rule
+            </Button>
+          ) : null
+        }
       />
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <StatCard
           label="Total Points Distributed"
-          value={formatNumber(DASHBOARD_METRICS.totalPointsDistributed)}
+          value={formatNumber(totalDistributed)}
           icon={Coins}
           accent="violet"
         />
@@ -166,14 +233,13 @@ export default function PointsView() {
         />
         <StatCard
           label="Tracked Students"
-          value={studentBalances.length}
-          subtext="With live UI points balance"
+          value={students.length}
+          subtext="With Firestore wallets"
           icon={Users}
           accent="blue"
         />
       </div>
 
-      {/* Tabs */}
       <div className="border-b border-slate-200 flex gap-2 overflow-x-auto">
         {TABS.map((tab) => (
           <button
@@ -193,6 +259,8 @@ export default function PointsView() {
 
       {activeTab === "rules" && (
         <DataTable
+          loading={loading}
+          error={error}
           columns={[
             {
               key: "category",
@@ -237,7 +305,7 @@ export default function PointsView() {
                 <div className="inline-flex items-center gap-1">
                   <button
                     type="button"
-                    onClick={() => openEditRule(r)}
+                    onClick={() => openRuleModal(r)}
                     className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
                     title="Configure rule"
                   >
@@ -245,7 +313,7 @@ export default function PointsView() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => toggleRule(r.id)}
+                    onClick={() => toggleRule(r)}
                     className={`p-1.5 rounded-lg cursor-pointer ${
                       r.enabled
                         ? "text-emerald-600 hover:bg-emerald-50"
@@ -269,7 +337,7 @@ export default function PointsView() {
             Manual Points Adjustment
           </h2>
           <p className="text-xs text-slate-500 mb-5">
-            Select a student, specify whether to add or deduct points, and provide an audit reason.
+            Executed atomically via Cloud Functions with immutable transaction ledger entries.
           </p>
 
           <form onSubmit={handleOpenAdjustConfirm} className="space-y-4">
@@ -284,9 +352,12 @@ export default function PointsView() {
                 }
                 className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900"
               >
-                {studentBalances.map((s) => (
+                {students.length === 0 && (
+                  <option value="">No students available</option>
+                )}
+                {students.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {s.name} ({s.id}) — Current: {s.totalPoints} pts
+                    {s.name} ({s.id}) — Current: {s.totalPoints || 0} pts
                   </option>
                 ))}
               </select>
@@ -322,7 +393,7 @@ export default function PointsView() {
 
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1.5">
-                Reason / Remarks
+                Reason / Remarks *
               </label>
               <textarea
                 rows={3}
@@ -340,7 +411,9 @@ export default function PointsView() {
             )}
 
             <div className="pt-2 flex justify-end">
-              <Button type="submit">Review Adjustment</Button>
+              <Button type="submit" disabled={!students.length}>
+                Review Adjustment
+              </Button>
             </div>
           </form>
         </div>
@@ -348,17 +421,10 @@ export default function PointsView() {
 
       {activeTab === "history" && (
         <DataTable
+          loading={loading}
+          error={error}
           columns={[
-            {
-              key: "studentName",
-              header: "Student",
-              render: (r) => (
-                <div>
-                  <p className="font-medium text-slate-900">{r.studentName}</p>
-                  <p className="text-xs text-slate-500">{r.studentId}</p>
-                </div>
-              ),
-            },
+            { key: "studentId", header: "Student ID" },
             { key: "activity", header: "Activity" },
             {
               key: "pointsEarned",
@@ -385,9 +451,9 @@ export default function PointsView() {
                 ),
             },
             {
-              key: "date",
+              key: "createdAtIso",
               header: "Date",
-              render: (r) => formatDate(r.date),
+              render: (r) => formatDate(r.createdAtIso),
             },
             { key: "description", header: "Description" },
           ]}
@@ -397,6 +463,8 @@ export default function PointsView() {
 
       {activeTab === "balances" && (
         <DataTable
+          loading={loading}
+          error={error}
           columns={[
             {
               key: "name",
@@ -414,40 +482,57 @@ export default function PointsView() {
             { key: "program", header: "Program" },
             {
               key: "totalPoints",
-              header: "Current Balance",
+              header: "Wallet Balance",
               render: (r) => (
                 <span className="font-semibold text-violet-700">
-                  {r.totalPoints} pts
+                  {r.totalPoints || 0} pts
                 </span>
               ),
             },
             {
               key: "status",
-              header: "Account Status",
-              render: (r) => <StatusBadge status={r.status} />,
+              header: "Status",
+              render: (r) => <StatusBadge status={r.status || "Active"} />,
             },
           ]}
-          data={studentBalances}
+          data={students}
         />
       )}
 
-      {/* Edit Rule Modal */}
       <Modal
-        open={Boolean(editingRule)}
-        onClose={() => setEditingRule(null)}
-        title="Configure Points Rule"
+        open={ruleModalOpen}
+        onClose={() => setRuleModalOpen(false)}
+        title={editingRule ? "Configure Points Rule" : "Add Points Rule"}
         footer={
           <>
-            <Button variant="secondary" onClick={() => setEditingRule(null)}>
+            <Button variant="secondary" onClick={() => setRuleModalOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" form="edit-rule-form">
-              Save Rule
+            <Button type="submit" form="edit-rule-form" disabled={submitting}>
+              {submitting ? "Saving..." : "Save Rule"}
             </Button>
           </>
         }
       >
         <form id="edit-rule-form" onSubmit={saveRule} className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">
+              Category
+            </label>
+            <select
+              value={ruleForm.category}
+              onChange={(e) =>
+                setRuleForm({ ...ruleForm, category: e.target.value })
+              }
+              className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900"
+            >
+              <option value="Course Purchase">Course Purchase</option>
+              <option value="Attendance">Attendance</option>
+              <option value="Referral">Referral</option>
+              <option value="Special Activities">Special Activities</option>
+              <option value="Manual Adjustments">Manual Adjustments</option>
+            </select>
+          </div>
           <Input
             label="Activity Name"
             value={ruleForm.activityName}
@@ -491,12 +576,11 @@ export default function PointsView() {
         </form>
       </Modal>
 
-      {/* Confirmation Modal for Manual Adjustment */}
       <Modal
         open={confirmAdjustOpen}
         onClose={() => setConfirmAdjustOpen(false)}
         title="Confirm Points Adjustment"
-        description="Preview adjustment in the local UI session."
+        description="This action writes an immutable transaction to Firestore."
         footer={
           <>
             <Button
@@ -505,7 +589,9 @@ export default function PointsView() {
             >
               Cancel
             </Button>
-            <Button onClick={applyManualAdjustment}>Confirm & Apply</Button>
+            <Button onClick={applyManualAdjustment} disabled={submitting}>
+              {submitting ? "Applying..." : "Confirm & Apply"}
+            </Button>
           </>
         }
       >

@@ -2,39 +2,39 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import Image from "next/image";
+import { useRouter } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import PageHeader from "@/components/common/PageHeader";
 import Input from "@/components/common/Input";
 import Button from "@/components/common/Button";
+import { createCourse } from "@/lib/services/adminFirestoreService";
 import { validateRequired } from "@/utils/validators";
 
-const THUMBNAIL_OPTIONS = [
-  { label: "Networking", value: "/images/course-networking.svg" },
-  { label: "Cloud Computing", value: "/images/course-cloud.svg" },
-  { label: "Cyber Security", value: "/images/course-security.svg" },
-  { label: "Systems & Linux", value: "/images/course-systems.svg" },
-];
-
 export default function AddCourseForm() {
+  const router = useRouter();
   const [form, setForm] = useState({
     title: "",
-    thumbnail: THUMBNAIL_OPTIONS[0].value,
     shortDescription: "",
     fullDescription: "",
     duration: "",
     price: "",
-    rewardPoints: "",
+    requiredPoints: "",
+    purchaseRewardPoints: "",
+    pointsPurchaseEnabled: true,
+    directPurchaseEnabled: true,
+    hybridPurchaseEnabled: false,
     status: "Active",
   });
   const [errors, setErrors] = useState({});
-  const [validatedCourse, setValidatedCourse] = useState(null);
+  const [submitError, setSubmitError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    setSubmitError("");
     const nextErrors = {};
 
-    const titleErr = validateRequired(form.title, "Course title");
+    const titleErr = validateRequired(form.title, "Course name");
     if (titleErr) nextErrors.title = titleErr;
 
     const shortErr = validateRequired(form.shortDescription, "Short description");
@@ -49,20 +49,29 @@ export default function AddCourseForm() {
     if (!form.price || Number(form.price) <= 0) {
       nextErrors.price = "Enter a valid course price";
     }
-    if (form.rewardPoints === "" || Number(form.rewardPoints) < 0) {
-      nextErrors.rewardPoints = "Enter valid reward points";
+    if (form.requiredPoints === "" || Number(form.requiredPoints) < 0) {
+      nextErrors.requiredPoints = "Enter valid required points";
     }
 
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
-    setValidatedCourse({ ...form });
+
+    try {
+      setSubmitting(true);
+      await createCourse(form);
+      router.push("/courses");
+    } catch (err) {
+      setSubmitError(err?.message || "Unable to save course.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
     <div className="space-y-6 max-w-3xl">
       <PageHeader
         title="Add New Course"
-        subtitle="Configure course details, pricing, and reward points."
+        subtitle="Create a text-based course record with configurable pricing, points, and purchase modes."
         actions={
           <Link href="/courses">
             <Button variant="secondary">
@@ -73,51 +82,30 @@ export default function AddCourseForm() {
         }
       />
 
+      {submitError && (
+        <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-700">
+          {submitError}
+        </div>
+      )}
+
       <form
         onSubmit={handleSubmit}
         noValidate
         className="bg-white rounded-xl border border-slate-200 p-6 shadow-2xs space-y-5"
       >
         <Input
-          label="Course Title *"
+          label="Course Name *"
           name="title"
-          placeholder="e.g. Cisco CCNA Enterprise"
+          placeholder="e.g. CCNA (Networking)"
           value={form.title}
           error={errors.title}
           onChange={(e) => setForm({ ...form, title: e.target.value })}
         />
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1.5">
-              Course Thumbnail
-            </label>
-            <select
-              value={form.thumbnail}
-              onChange={(e) => setForm({ ...form, thumbnail: e.target.value })}
-              className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-violet-600"
-            >
-              {THUMBNAIL_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="relative h-24 rounded-lg border border-slate-200 overflow-hidden bg-slate-50">
-            <Image
-              src={form.thumbnail}
-              alt="Thumbnail preview"
-              fill
-              className="object-cover"
-            />
-          </div>
-        </div>
-
         <Input
           label="Short Description *"
           name="shortDescription"
-          placeholder="Concise one-line summary for course cards"
+          placeholder="Concise one-line summary for course listings"
           value={form.shortDescription}
           error={errors.shortDescription}
           onChange={(e) =>
@@ -136,7 +124,7 @@ export default function AddCourseForm() {
             onChange={(e) =>
               setForm({ ...form, fullDescription: e.target.value })
             }
-            className={`w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-violet-500/20 focus:border-violet-600 ${
+            className={`w-full rounded-lg border bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-violet-600 ${
               errors.fullDescription ? "border-rose-400" : "border-slate-200"
             }`}
           />
@@ -157,7 +145,7 @@ export default function AddCourseForm() {
             onChange={(e) => setForm({ ...form, duration: e.target.value })}
           />
           <Input
-            label="Price (₹) *"
+            label="Course Price (₹) *"
             name="price"
             type="number"
             placeholder="24000"
@@ -166,16 +154,29 @@ export default function AddCourseForm() {
             onChange={(e) => setForm({ ...form, price: e.target.value })}
           />
           <Input
-            label="Reward Points *"
-            name="rewardPoints"
+            label="Required Points *"
+            name="requiredPoints"
             type="number"
             placeholder="120"
-            value={form.rewardPoints}
-            error={errors.rewardPoints}
+            value={form.requiredPoints}
+            error={errors.requiredPoints}
             onChange={(e) =>
-              setForm({ ...form, rewardPoints: e.target.value })
+              setForm({ ...form, requiredPoints: e.target.value })
             }
           />
+          <Input
+            label="Purchase Reward Pts"
+            name="purchaseRewardPoints"
+            type="number"
+            placeholder="60"
+            value={form.purchaseRewardPoints}
+            onChange={(e) =>
+              setForm({ ...form, purchaseRewardPoints: e.target.value })
+            }
+          />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
           <div>
             <label className="block text-sm font-medium text-slate-700 mb-1.5">
               Status
@@ -189,26 +190,57 @@ export default function AddCourseForm() {
               <option value="Inactive">Inactive</option>
             </select>
           </div>
+          <div className="space-y-2 pt-2">
+            <p className="text-xs font-medium text-slate-600">
+              Enabled Purchase Methods
+            </p>
+            <div className="flex flex-wrap gap-4 text-xs text-slate-700">
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={form.pointsPurchaseEnabled}
+                  onChange={(e) =>
+                    setForm({ ...form, pointsPurchaseEnabled: e.target.checked })
+                  }
+                  className="rounded border-slate-300 text-violet-600"
+                />
+                <span>Points</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={form.directPurchaseEnabled}
+                  onChange={(e) =>
+                    setForm({ ...form, directPurchaseEnabled: e.target.checked })
+                  }
+                  className="rounded border-slate-300 text-violet-600"
+                />
+                <span>Direct Payment</span>
+              </label>
+              <label className="inline-flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={form.hybridPurchaseEnabled}
+                  onChange={(e) =>
+                    setForm({ ...form, hybridPurchaseEnabled: e.target.checked })
+                  }
+                  className="rounded border-slate-300 text-violet-600"
+                />
+                <span>Hybrid</span>
+              </label>
+            </div>
+          </div>
         </div>
 
         <div className="pt-2 flex flex-wrap justify-end gap-3 border-t border-slate-100">
           <Link href="/courses">
             <Button variant="secondary">Cancel</Button>
           </Link>
-          <Button type="submit">Validate Course Form</Button>
+          <Button type="submit" disabled={submitting}>
+            {submitting ? "Creating..." : "Create Course"}
+          </Button>
         </div>
       </form>
-
-      {validatedCourse && (
-        <div className="bg-white rounded-xl border border-violet-200 p-5 text-xs text-slate-600">
-          <p className="text-sm font-semibold text-slate-900 mb-1">
-            Course Form Validated
-          </p>
-          <p>
-            <strong>{validatedCourse.title}</strong> ({validatedCourse.duration}) — ₹{validatedCourse.price}, {validatedCourse.rewardPoints} reward points. Ready for backend API persistence.
-          </p>
-        </div>
-      )}
     </div>
   );
 }

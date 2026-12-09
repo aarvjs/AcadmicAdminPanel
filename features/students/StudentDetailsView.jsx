@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, Mail, Phone, MapPin, Share2, Coins } from "lucide-react";
 import PageHeader from "@/components/common/PageHeader";
@@ -9,12 +9,9 @@ import StatusBadge from "@/components/common/StatusBadge";
 import Button from "@/components/common/Button";
 import DataTable from "@/components/common/DataTable";
 import {
-  STUDENTS,
-  PURCHASES,
-  ATTENDANCE_RECORDS,
-  POINTS_TRANSACTIONS,
-  REDEMPTIONS,
-} from "@/lib/mockData";
+  fetchStudentById,
+  fetchStudentSubRecords,
+} from "@/lib/services/adminFirestoreService";
 import { formatCurrency, formatDate } from "@/utils/formatters";
 
 const TABS = [
@@ -26,16 +23,51 @@ const TABS = [
 
 export default function StudentDetailsView({ studentId }) {
   const [activeTab, setActiveTab] = useState("overview");
-  const student = STUDENTS.find((s) => s.id === studentId);
+  const [student, setStudent] = useState(null);
+  const [subRecords, setSubRecords] = useState({
+    purchases: [],
+    attendance: [],
+    transactions: [],
+    redemptions: [],
+  });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
 
-  if (!student) {
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      try {
+        setLoading(true);
+        const [studentDoc, subs] = await Promise.all([
+          fetchStudentById(studentId),
+          fetchStudentSubRecords(studentId),
+        ]);
+        if (!active) return;
+        setStudent(studentDoc);
+        setSubRecords(subs);
+      } catch (err) {
+        if (active) setError(err?.message || "Failed to load student profile.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    load();
+    return () => {
+      active = false;
+    };
+  }, [studentId]);
+
+  if (loading) {
+    return (
+      <div className="h-64 bg-white rounded-xl border border-slate-200 animate-pulse" />
+    );
+  }
+
+  if (error || !student) {
     return (
       <div className="bg-white rounded-xl border border-slate-200 p-8 text-center space-y-3">
         <p className="text-base font-semibold text-slate-900">
-          Student not found
-        </p>
-        <p className="text-sm text-slate-500">
-          No student record matches ID &ldquo;{studentId}&rdquo;.
+          {error || "Student not found"}
         </p>
         <Link href="/students">
           <Button variant="secondary">Return to Students</Button>
@@ -43,17 +75,6 @@ export default function StudentDetailsView({ studentId }) {
       </div>
     );
   }
-
-  const studentPurchases = PURCHASES.filter((p) => p.studentId === student.id);
-  const studentAttendance = ATTENDANCE_RECORDS.filter(
-    (a) => a.studentId === student.id
-  );
-  const studentPoints = POINTS_TRANSACTIONS.filter(
-    (t) => t.studentId === student.id
-  );
-  const studentRedemptions = REDEMPTIONS.filter(
-    (r) => r.studentId === student.id
-  );
 
   return (
     <div className="space-y-6">
@@ -70,7 +91,6 @@ export default function StudentDetailsView({ studentId }) {
         }
       />
 
-      {/* Top Profile Banner */}
       <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-4">
           <Avatar name={student.name} size="lg" />
@@ -79,31 +99,30 @@ export default function StudentDetailsView({ studentId }) {
               <h2 className="text-lg font-semibold text-slate-900">
                 {student.name}
               </h2>
-              <StatusBadge status={student.status} />
+              <StatusBadge status={student.status || "Active"} />
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              {student.id} • {student.program} • Registered{" "}
+              {student.id} • {student.program || "3-Year Program"} • Registered{" "}
               {formatDate(student.registrationDate)}
             </p>
           </div>
         </div>
         <div className="flex items-center gap-6 border-t sm:border-t-0 pt-3 sm:pt-0 border-slate-100">
           <div>
-            <p className="text-xs text-slate-500">Total Earned Points</p>
+            <p className="text-xs text-slate-500">Wallet Points</p>
             <p className="text-xl font-semibold text-violet-700">
-              {student.totalPoints} pts
+              {student.totalPoints || 0} pts
             </p>
           </div>
           <div>
             <p className="text-xs text-slate-500">Attendance</p>
             <p className="text-xl font-semibold text-slate-900">
-              {student.attendancePercentage}%
+              {student.attendancePercentage || 0}%
             </p>
           </div>
         </div>
       </div>
 
-      {/* Tabs */}
       <div className="border-b border-slate-200 flex gap-2 overflow-x-auto">
         {TABS.map((tab) => (
           <button
@@ -138,14 +157,14 @@ export default function StudentDetailsView({ studentId }) {
               </div>
               <div className="flex items-center gap-2.5 text-slate-700">
                 <MapPin className="w-4 h-4 text-slate-400" />
-                <span>{student.address}</span>
+                <span>{student.address || "Not provided"}</span>
               </div>
             </div>
           </div>
 
           <div className="bg-white rounded-xl border border-slate-200 p-5 space-y-4">
             <h3 className="text-sm font-semibold text-slate-900">
-              Referral & Program Details
+              Referral & Wallet Details
             </h3>
             <div className="space-y-3 text-sm">
               <div className="flex items-center justify-between">
@@ -160,16 +179,16 @@ export default function StudentDetailsView({ studentId }) {
               <div className="flex items-center justify-between">
                 <span className="text-slate-500">Referred By</span>
                 <span className="font-medium text-slate-900">
-                  {student.referredBy}
+                  {student.referredBy || "Direct Admission"}
                 </span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-slate-500 inline-flex items-center gap-2">
                   <Coins className="w-4 h-4 text-slate-400" />
-                  Current Points Balance
+                  Available Wallet Balance
                 </span>
                 <span className="font-semibold text-slate-900">
-                  {student.totalPoints} pts
+                  {student.totalPoints || 0} pts
                 </span>
               </div>
             </div>
@@ -183,16 +202,20 @@ export default function StudentDetailsView({ studentId }) {
             <h3 className="text-sm font-semibold text-slate-900 mb-3">
               Enrolled Courses
             </h3>
-            <div className="flex flex-wrap gap-2">
-              {student.enrolledCourses.map((course) => (
-                <span
-                  key={course}
-                  className="px-3 py-1.5 rounded-lg bg-violet-50 text-violet-700 border border-violet-200 text-xs font-medium"
-                >
-                  {course}
-                </span>
-              ))}
-            </div>
+            {(student.enrolledCourses || []).length === 0 ? (
+              <p className="text-xs text-slate-400">No enrolled courses yet.</p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {student.enrolledCourses.map((course) => (
+                  <span
+                    key={course}
+                    className="px-3 py-1.5 rounded-lg bg-violet-50 text-violet-700 border border-violet-200 text-xs font-medium"
+                  >
+                    {course}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
 
           <div className="space-y-3">
@@ -219,9 +242,7 @@ export default function StudentDetailsView({ studentId }) {
                   render: (r) => <StatusBadge status={r.paymentStatus} />,
                 },
               ]}
-              data={studentPurchases}
-              emptyTitle="No course purchases found"
-              emptyDescription="This student has no recorded purchase transactions."
+              data={subRecords.purchases}
             />
           </div>
         </div>
@@ -241,13 +262,11 @@ export default function StudentDetailsView({ studentId }) {
             { key: "absentDays", header: "Absent Days" },
             {
               key: "status",
-              header: "Latest Status",
+              header: "Status",
               render: (r) => <StatusBadge status={r.status} />,
             },
           ]}
-          data={studentAttendance}
-          emptyTitle="No attendance history"
-          emptyDescription="Attendance records for this student will appear here."
+          data={subRecords.attendance}
         />
       )}
 
@@ -262,9 +281,9 @@ export default function StudentDetailsView({ studentId }) {
                 { key: "activity", header: "Activity" },
                 { key: "description", header: "Description" },
                 {
-                  key: "date",
+                  key: "createdAtIso",
                   header: "Date",
-                  render: (r) => formatDate(r.date),
+                  render: (r) => formatDate(r.createdAtIso),
                 },
                 {
                   key: "pointsEarned",
@@ -291,9 +310,7 @@ export default function StudentDetailsView({ studentId }) {
                     ),
                 },
               ]}
-              data={studentPoints}
-              emptyTitle="No points transactions"
-              emptyDescription="Points earned or redeemed by this student will appear here."
+              data={subRecords.transactions}
             />
           </div>
 
@@ -320,9 +337,7 @@ export default function StudentDetailsView({ studentId }) {
                   render: (r) => <StatusBadge status={r.status} />,
                 },
               ]}
-              data={studentRedemptions}
-              emptyTitle="No reward redemptions"
-              emptyDescription="This student has not redeemed any prizes yet."
+              data={subRecords.redemptions}
             />
           </div>
         </div>

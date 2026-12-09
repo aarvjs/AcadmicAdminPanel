@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname } from "next/navigation";
-import { GraduationCap, LogOut, X } from "lucide-react";
+import { LogOut, X } from "lucide-react";
 import { SIDEBAR_SECTIONS } from "@/constants/navigation";
 
 export default function MobileNavigation({ open, onClose, onLogout }) {
@@ -30,11 +31,17 @@ export default function MobileNavigation({ open, onClose, onLogout }) {
             onClick={onClose}
             className="flex items-center gap-2.5"
           >
-            <div className="w-9 h-9 rounded-lg bg-violet-600 text-white flex items-center justify-center">
-              <GraduationCap className="w-5 h-5" />
+            <div className="w-12 h-8 rounded-md bg-white border border-slate-200 flex items-center justify-center overflow-hidden p-0.5">
+              <Image
+                src="/images/ipst-logo.jpg"
+                alt="IPS(T) Academy"
+                width={48}
+                height={30}
+                className="object-contain w-full h-full"
+              />
             </div>
             <div>
-              <p className="text-sm font-semibold text-slate-900">IPST Academy</p>
+              <p className="text-sm font-semibold text-slate-900">IPS(T) Academy</p>
               <p className="text-[11px] text-slate-500">Admin Portal</p>
             </div>
           </Link>

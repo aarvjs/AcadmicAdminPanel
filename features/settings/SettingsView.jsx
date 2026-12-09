@@ -1,34 +1,116 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import PageHeader from "@/components/common/PageHeader";
 import Input from "@/components/common/Input";
 import Button from "@/components/common/Button";
+import { useAdminAuth } from "@/components/auth/AdminAuthGuard";
 import {
-  INITIAL_ADMIN_SETTINGS,
-  POINTS_CONVERSION_TIERS,
-} from "@/lib/mockData";
+  fetchSettingsBundle,
+  saveAdminProfileDoc,
+  saveAttendanceRules,
+  saveSettingsDoc,
+} from "@/lib/services/adminFirestoreService";
+
+const DEFAULT_TIERS = [
+  { id: "tier-1", points: 100, amount: 10, label: "Starter Conversion" },
+  { id: "tier-2", points: 500, amount: 50, label: "Standard Conversion" },
+  { id: "tier-3", points: 1000, amount: 100, label: "Premium Conversion" },
+];
 
 export default function SettingsView() {
-  const [settings, setSettings] = useState(INITIAL_ADMIN_SETTINGS);
-  const [tiers, setTiers] = useState(POINTS_CONVERSION_TIERS);
+  const { user, profile } = useAdminAuth();
+  const [settings, setSettings] = useState({
+    academyName: "IPS(T) Academy",
+    tagline: "Be Technical Be Professional",
+    contactEmail: "admin@ipstacademy.in",
+    contactPhone: "",
+    address: "",
+    adminName: profile?.name || "",
+    adminRole: profile?.roleTitle || "Administrator",
+    referralRewardPoints: 20,
+    referralRewardsEnabled: true,
+    perPresentClassPoints: 2,
+    weeklyAttendanceBonus: 5,
+    monthlyAttendanceBonus: 10,
+    autoNotifyRewards: true,
+  });
+  const [tiers, setTiers] = useState(DEFAULT_TIERS);
+  const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState(false);
 
-  const handleSave = (e) => {
+  useEffect(() => {
+    fetchSettingsBundle().then((bundle) => {
+      setSettings((prev) => ({
+        ...prev,
+        ...(bundle.general || {}),
+        ...(bundle.rewards || {}),
+        ...(bundle.attendanceRules || {}),
+        adminName: profile?.name || prev.adminName,
+        adminRole: profile?.roleTitle || prev.adminRole,
+      }));
+      if (Array.isArray(bundle?.conversion?.tiers)) {
+        setTiers(bundle.conversion.tiers);
+      }
+    });
+  }, [profile]);
+
+  const handleSave = async (e) => {
     e.preventDefault();
-    setSavedNotice(true);
-    setTimeout(() => setSavedNotice(false), 3000);
+    setSaving(true);
+    try {
+      const firstTier = tiers[0];
+      const rupeesPerPoint =
+        firstTier && firstTier.points > 0
+          ? firstTier.amount / firstTier.points
+          : 0.1;
+
+      await Promise.all([
+        saveSettingsDoc("general", {
+          academyName: settings.academyName,
+          tagline: settings.tagline,
+          contactEmail: settings.contactEmail,
+          contactPhone: settings.contactPhone,
+          address: settings.address,
+        }),
+        saveSettingsDoc("rewards", {
+          referralRewardPoints: Number(settings.referralRewardPoints) || 0,
+          referralRewardsEnabled: settings.referralRewardsEnabled,
+          autoNotifyRewards: settings.autoNotifyRewards,
+        }),
+        saveSettingsDoc("conversion", {
+          tiers,
+          rupeesPerPoint,
+        }),
+        saveAttendanceRules({
+          perPresentClassPoints: Number(settings.perPresentClassPoints) || 0,
+          weeklyAttendanceBonus: Number(settings.weeklyAttendanceBonus) || 0,
+          monthlyAttendanceBonus:
+            Number(settings.monthlyAttendanceBonus) || 0,
+        }),
+        user?.uid
+          ? saveAdminProfileDoc(user.uid, {
+              name: settings.adminName,
+              roleTitle: settings.adminRole,
+            })
+          : Promise.resolve(),
+      ]);
+
+      setSavedNotice(true);
+      setTimeout(() => setSavedNotice(false), 3000);
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
     <div className="space-y-6 max-w-4xl">
       <PageHeader
         title="System Settings"
-        subtitle="Manage academy details, administrator profile, referral rules, attendance points, and conversion settings."
+        subtitle="Persist academy details, referral rules, attendance points, and conversion rates in Firestore."
       />
 
       <form onSubmit={handleSave} className="space-y-6">
-        {/* Academy Information */}
         <section className="bg-white rounded-xl border border-slate-200 p-6 shadow-2xs space-y-4">
           <h2 className="text-base font-semibold text-slate-900">
             Academy Information
@@ -58,7 +140,6 @@ export default function SettingsView() {
           />
         </section>
 
-        {/* Admin Profile & Contact Info */}
         <section className="bg-white rounded-xl border border-slate-200 p-6 shadow-2xs space-y-4">
           <h2 className="text-base font-semibold text-slate-900">
             Admin Profile & Contact Information
@@ -96,7 +177,6 @@ export default function SettingsView() {
           </div>
         </section>
 
-        {/* Reward & Referral Configuration */}
         <section className="bg-white rounded-xl border border-slate-200 p-6 shadow-2xs space-y-4">
           <h2 className="text-base font-semibold text-slate-900">
             Reward & Referral Configuration
@@ -147,7 +227,6 @@ export default function SettingsView() {
           </div>
         </section>
 
-        {/* Attendance Points Configuration */}
         <section className="bg-white rounded-xl border border-slate-200 p-6 shadow-2xs space-y-4">
           <h2 className="text-base font-semibold text-slate-900">
             Attendance Points Configuration
@@ -192,7 +271,6 @@ export default function SettingsView() {
           </div>
         </section>
 
-        {/* Points Conversion Settings */}
         <section className="bg-white rounded-xl border border-slate-200 p-6 shadow-2xs space-y-4">
           <h2 className="text-base font-semibold text-slate-900">
             Points Conversion Settings
@@ -241,14 +319,14 @@ export default function SettingsView() {
 
         <div className="flex items-center justify-between gap-4">
           {savedNotice ? (
-            <p className="text-xs font-medium text-violet-700">
-              UI configuration updated for the current session. Connect backend settings API to persist changes.
+            <p className="text-xs font-medium text-emerald-700">
+              Settings saved to Firestore.
             </p>
           ) : (
             <span />
           )}
-          <Button type="submit" size="lg">
-            Apply Settings Preview
+          <Button type="submit" size="lg" disabled={saving}>
+            {saving ? "Saving Settings..." : "Save Settings"}
           </Button>
         </div>
       </form>

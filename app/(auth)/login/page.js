@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Eye, EyeOff, Lock, Mail } from "lucide-react";
 import Input from "@/components/common/Input";
 import Button from "@/components/common/Button";
+import { loginAdmin } from "@/lib/services/authService";
 import { isValidEmail, validatePassword } from "@/utils/validators";
 
 export default function AdminLoginPage() {
@@ -17,9 +18,12 @@ export default function AdminLoginPage() {
   });
   const [showPassword, setShowPassword] = useState(false);
   const [errors, setErrors] = useState({});
+  const [authError, setAuthError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
+    setAuthError("");
     const nextErrors = {};
     if (!form.email.trim()) {
       nextErrors.email = "Email address is required";
@@ -33,7 +37,17 @@ export default function AdminLoginPage() {
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
-    router.push("/dashboard");
+    try {
+      setSubmitting(true);
+      await loginAdmin(form);
+      router.replace("/dashboard");
+    } catch (err) {
+      setAuthError(
+        err?.message || "Sign in failed. Please check your admin credentials."
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -41,9 +55,15 @@ export default function AdminLoginPage() {
       <div className="mb-6">
         <h2 className="text-xl font-semibold text-slate-900">Admin Sign In</h2>
         <p className="text-sm text-slate-500 mt-1">
-          Sign in to manage students, courses, rewards, and attendance.
+          Sign in with your administrator account to manage IPS(T) Academy.
         </p>
       </div>
+
+      {authError && (
+        <div className="mb-4 rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-700">
+          {authError}
+        </div>
+      )}
 
       <form onSubmit={handleSubmit} noValidate className="space-y-4">
         <Input
@@ -106,8 +126,8 @@ export default function AdminLoginPage() {
           </Link>
         </div>
 
-        <Button type="submit" className="w-full" size="lg">
-          Login to Dashboard
+        <Button type="submit" className="w-full" size="lg" disabled={submitting}>
+          {submitting ? "Signing in..." : "Login to Dashboard"}
         </Button>
       </form>
 

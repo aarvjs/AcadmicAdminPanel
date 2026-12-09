@@ -3,7 +3,7 @@ export function isValidEmail(email) {
 }
 
 export function isValidPhone(phone) {
-  return /^\d{10}$/.test(String(phone || "").replace(/\D/g, ""));
+  return /^\d{9,15}$/.test(String(phone || "").replace(/\D/g, ""));
 }
 
 export function validateRequired(value, label = "This field") {

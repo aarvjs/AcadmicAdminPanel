@@ -1,8 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { CalendarCheck, Check, X, Pencil, FileBarChart2, SlidersHorizontal } from "lucide-react";
+import {
+  CalendarCheck,
+  Check,
+  X,
+  FileBarChart2,
+  SlidersHorizontal,
+} from "lucide-react";
 import PageHeader from "@/components/common/PageHeader";
 import StatCard from "@/components/common/StatCard";
 import DataTable from "@/components/common/DataTable";
@@ -10,102 +16,193 @@ import StatusBadge from "@/components/common/StatusBadge";
 import Avatar from "@/components/common/Avatar";
 import Button from "@/components/common/Button";
 import Input from "@/components/common/Input";
-import Modal from "@/components/common/Modal";
 import {
-  ATTENDANCE_RECORDS,
-  COURSES,
-  INITIAL_ADMIN_SETTINGS,
-} from "@/lib/mockData";
+  fetchCollection,
+  fetchSettingsBundle,
+  markAttendanceViaFunction,
+  saveAttendanceRules,
+} from "@/lib/services/adminFirestoreService";
 
 export default function AttendanceView() {
-  const [records, setRecords] = useState(ATTENDANCE_RECORDS);
-  const [selectedCourse, setSelectedCourse] = useState("All");
-  const [selectedDate, setSelectedDate] = useState("2025-11-28");
+  const [students, setStudents] = useState([]);
+  const [courses, setCourses] = useState([]);
+  const [records, setRecords] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [savingRules, setSavingRules] = useState(false);
+
+  const [selectedCourseId, setSelectedCourseId] = useState("");
+  const [selectedDate, setSelectedDate] = useState(
+    () => new Date().toISOString().slice(0, 10)
+  );
   const [search, setSearch] = useState("");
 
   const [pointsConfig, setPointsConfig] = useState({
-    perPresentClassPoints: String(INITIAL_ADMIN_SETTINGS.perPresentClassPoints),
-    weeklyAttendanceBonus: String(INITIAL_ADMIN_SETTINGS.weeklyAttendanceBonus),
-    monthlyAttendanceBonus: String(
-      INITIAL_ADMIN_SETTINGS.monthlyAttendanceBonus
-    ),
+    perPresentClassPoints: "2",
+    weeklyAttendanceBonus: "5",
+    monthlyAttendanceBonus: "10",
+    minAttendancePercentage: "90",
+    enabled: true,
   });
 
-  const [editingRecord, setEditingRecord] = useState(null);
-  const [editForm, setEditForm] = useState({
-    status: "Present",
-    presentDays: "",
-    absentDays: "",
-  });
+  async function refreshAttendance() {
+    try {
+      const [studentRows, courseRows, attendanceRows, bundle] =
+        await Promise.all([
+          fetchCollection("students"),
+          fetchCollection("courses"),
+          fetchCollection("attendance", "date"),
+          fetchSettingsBundle(),
+        ]);
+      setStudents(studentRows);
+      setCourses(courseRows);
+      setRecords(attendanceRows);
+      if (courseRows.length > 0 && !selectedCourseId) {
+        setSelectedCourseId(courseRows[0].id);
+      }
+      if (bundle?.attendanceRules) {
+        setPointsConfig({
+          perPresentClassPoints: String(
+            bundle.attendanceRules.perPresentClassPoints ?? 2
+          ),
+          weeklyAttendanceBonus: String(
+            bundle.attendanceRules.weeklyAttendanceBonus ?? 5
+          ),
+          monthlyAttendanceBonus: String(
+            bundle.attendanceRules.monthlyAttendanceBonus ?? 10
+          ),
+          minAttendancePercentage: String(
+            bundle.attendanceRules.minAttendancePercentage ?? 90
+          ),
+          enabled: bundle.attendanceRules.enabled !== false,
+        });
+      }
+    } catch (err) {
+      setError(err?.message || "Failed to load attendance data.");
+    } finally {
+      setLoading(false);
+    }
+  }
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return records.filter((r) => {
-      const matchesCourse =
-        selectedCourse === "All" || r.course === selectedCourse;
-      const matchesQuery =
-        !q ||
-        r.studentName.toLowerCase().includes(q) ||
-        r.studentId.toLowerCase().includes(q);
-      return matchesCourse && matchesQuery;
-    });
-  }, [records, selectedCourse, search]);
-
-  const markAttendance = (id, nextStatus) => {
-    setRecords((prev) =>
-      prev.map((r) => {
-        if (r.id !== id || r.status === nextStatus) return r;
-        const deltaPresent = nextStatus === "Present" ? 1 : -1;
-        return {
-          ...r,
-          status: nextStatus,
-          date: selectedDate,
-          presentDays: Math.max(0, r.presentDays + deltaPresent),
-          absentDays: Math.max(0, r.absentDays - deltaPresent),
-        };
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      fetchCollection("students"),
+      fetchCollection("courses"),
+      fetchCollection("attendance", "date"),
+      fetchSettingsBundle(),
+    ])
+      .then(([studentRows, courseRows, attendanceRows, bundle]) => {
+        if (!active) return;
+        setStudents(studentRows);
+        setCourses(courseRows);
+        setRecords(attendanceRows);
+        if (courseRows.length > 0) {
+          setSelectedCourseId(courseRows[0].id);
+        }
+        if (bundle?.attendanceRules) {
+          setPointsConfig({
+            perPresentClassPoints: String(
+              bundle.attendanceRules.perPresentClassPoints ?? 2
+            ),
+            weeklyAttendanceBonus: String(
+              bundle.attendanceRules.weeklyAttendanceBonus ?? 5
+            ),
+            monthlyAttendanceBonus: String(
+              bundle.attendanceRules.monthlyAttendanceBonus ?? 10
+            ),
+            minAttendancePercentage: String(
+              bundle.attendanceRules.minAttendancePercentage ?? 90
+            ),
+            enabled: bundle.attendanceRules.enabled !== false,
+          });
+        }
       })
-    );
+      .catch((err) => {
+        if (active) setError(err?.message || "Failed to load attendance data.");
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const selectedCourse = courses.find((c) => c.id === selectedCourseId);
+
+  const rows = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return students
+      .filter((s) => {
+        const matchesSearch =
+          !q ||
+          (s.name || "").toLowerCase().includes(q) ||
+          (s.id || "").toLowerCase().includes(q);
+        const matchesCourse =
+          !selectedCourse ||
+          (Array.isArray(s.enrolledCourses) &&
+            s.enrolledCourses.includes(selectedCourse.title));
+        return matchesSearch && matchesCourse;
+      })
+      .map((s) => {
+        const rec = records.find(
+          (r) =>
+            r.studentId === s.id &&
+            r.date === selectedDate &&
+            (!selectedCourse || r.courseId === selectedCourse.id)
+        );
+        return {
+          ...s,
+          todayStatus: rec?.status || "Unmarked",
+          courseLabel: selectedCourse?.title || (s.enrolledCourses?.[0] ?? "-"),
+        };
+      });
+  }, [students, records, selectedCourse, selectedDate, search]);
+
+  const markStudent = async (student, status) => {
+    if (!selectedCourse) {
+      setError("Select a course before marking attendance.");
+      return;
+    }
+    setError("");
+    try {
+      await markAttendanceViaFunction({
+        studentId: student.id,
+        courseId: selectedCourse.id,
+        courseName: selectedCourse.title,
+        date: selectedDate,
+        status,
+      });
+      await refreshAttendance();
+    } catch (err) {
+      setError(err?.message || "Failed to mark attendance.");
+    }
   };
 
-  const openEditModal = (record) => {
-    setEditingRecord(record);
-    setEditForm({
-      status: record.status,
-      presentDays: String(record.presentDays),
-      absentDays: String(record.absentDays),
-    });
+  const handleSaveRules = async () => {
+    setSavingRules(true);
+    try {
+      await saveAttendanceRules({
+        perPresentClassPoints: Number(pointsConfig.perPresentClassPoints) || 0,
+        weeklyAttendanceBonus: Number(pointsConfig.weeklyAttendanceBonus) || 0,
+        monthlyAttendanceBonus:
+          Number(pointsConfig.monthlyAttendanceBonus) || 0,
+        minAttendancePercentage:
+          Number(pointsConfig.minAttendancePercentage) || 90,
+        enabled: pointsConfig.enabled,
+      });
+    } finally {
+      setSavingRules(false);
+    }
   };
 
-  const saveEdit = (e) => {
-    e.preventDefault();
-    if (!editingRecord) return;
-    const pDays = Math.max(0, Number(editForm.presentDays) || 0);
-    const aDays = Math.max(0, Number(editForm.absentDays) || 0);
-    setRecords((prev) =>
-      prev.map((r) =>
-        r.id === editingRecord.id
-          ? {
-              ...r,
-              status: editForm.status,
-              presentDays: pDays,
-              absentDays: aDays,
-              totalClasses: pDays + aDays,
-            }
-          : r
-      )
-    );
-    setEditingRecord(null);
-  };
-
-  const presentCount = filtered.filter((r) => r.status === "Present").length;
-  const absentCount = filtered.filter((r) => r.status === "Absent").length;
-  const avgPercentage = filtered.length
+  const presentCount = rows.filter((r) => r.todayStatus === "Present").length;
+  const absentCount = rows.filter((r) => r.todayStatus === "Absent").length;
+  const avgPercentage = rows.length
     ? Math.round(
-        filtered.reduce(
-          (sum, r) =>
-            sum + (r.totalClasses ? (r.presentDays / r.totalClasses) * 100 : 0),
-          0
-        ) / filtered.length
+        rows.reduce((sum, r) => sum + Number(r.attendancePercentage || 0), 0) /
+          rows.length
       )
     : 0;
 
@@ -113,7 +210,7 @@ export default function AttendanceView() {
     <div className="space-y-6">
       <PageHeader
         title="Attendance Management"
-        subtitle="Mark daily class attendance, update records, and configure attendance reward points."
+        subtitle="Select a course and date to mark attendance and manage attendance reward rules."
         actions={
           <Link href="/attendance/reports">
             <Button variant="secondary">
@@ -124,20 +221,21 @@ export default function AttendanceView() {
         }
       />
 
+      {error && (
+        <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-700">
+          {error}
+        </div>
+      )}
+
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <StatCard
-          label="Present Today"
+          label="Present on Date"
           value={presentCount}
-          subtext={`Selected date: ${selectedDate}`}
+          subtext={selectedDate}
           icon={CalendarCheck}
           accent="emerald"
         />
-        <StatCard
-          label="Absent Today"
-          value={absentCount}
-          icon={X}
-          accent="amber"
-        />
+        <StatCard label="Absent on Date" value={absentCount} icon={X} accent="amber" />
         <StatCard
           label="Average Attendance"
           value={`${avgPercentage}%`}
@@ -146,7 +244,6 @@ export default function AttendanceView() {
         />
       </div>
 
-      {/* Filters */}
       <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs grid grid-cols-1 sm:grid-cols-3 gap-3">
         <Input
           placeholder="Search student name or ID..."
@@ -154,14 +251,14 @@ export default function AttendanceView() {
           onChange={(e) => setSearch(e.target.value)}
         />
         <select
-          value={selectedCourse}
-          onChange={(e) => setSelectedCourse(e.target.value)}
+          value={selectedCourseId}
+          onChange={(e) => setSelectedCourseId(e.target.value)}
           className="rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-700"
           aria-label="Select course"
         >
-          <option value="All">All Courses</option>
-          {COURSES.map((c) => (
-            <option key={c.id} value={c.title}>
+          <option value="">All Courses</option>
+          {courses.map((c) => (
+            <option key={c.id} value={c.id}>
               {c.title}
             </option>
           ))}
@@ -175,52 +272,63 @@ export default function AttendanceView() {
         />
       </div>
 
-      {/* Attendance Table */}
       <DataTable
+        loading={loading}
         columns={[
           {
-            key: "studentName",
+            key: "name",
             header: "Student",
             render: (r) => (
               <div className="flex items-center gap-3 min-w-[180px]">
-                <Avatar name={r.studentName} size="sm" />
+                <Avatar name={r.name} size="sm" />
                 <div>
-                  <p className="font-medium text-slate-900">{r.studentName}</p>
-                  <p className="text-xs text-slate-500">{r.studentId}</p>
+                  <p className="font-medium text-slate-900">{r.name}</p>
+                  <p className="text-xs text-slate-500">{r.id}</p>
                 </div>
               </div>
             ),
           },
-          { key: "course", header: "Course" },
-          { key: "totalClasses", header: "Total Classes" },
-          { key: "presentDays", header: "Present Days" },
-          { key: "absentDays", header: "Absent Days" },
+          { key: "courseLabel", header: "Course" },
           {
-            key: "percentage",
-            header: "Attendance %",
-            render: (r) => {
-              const pct = r.totalClasses
-                ? Math.round((r.presentDays / r.totalClasses) * 100)
-                : 0;
-              return <span className="font-semibold text-slate-900">{pct}%</span>;
-            },
+            key: "totalClasses",
+            header: "Total Classes",
+            render: (r) => r.totalClasses || 0,
           },
           {
-            key: "status",
+            key: "presentDays",
+            header: "Present",
+            render: (r) => r.presentDays || 0,
+          },
+          {
+            key: "absentDays",
+            header: "Absent",
+            render: (r) => r.absentDays || 0,
+          },
+          {
+            key: "attendancePercentage",
+            header: "Attendance %",
+            render: (r) => (
+              <span className="font-semibold text-slate-900">
+                {r.attendancePercentage || 0}%
+              </span>
+            ),
+          },
+          {
+            key: "todayStatus",
             header: "Status",
-            render: (r) => <StatusBadge status={r.status} />,
+            render: (r) => <StatusBadge status={r.todayStatus} />,
           },
           {
             key: "actions",
-            header: "Mark / Edit",
+            header: "Mark Attendance",
             align: "right",
             render: (r) => (
               <div className="inline-flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => markAttendance(r.id, "Present")}
+                  onClick={() => markStudent(r, "Present")}
                   className={`px-2.5 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1 cursor-pointer ${
-                    r.status === "Present"
+                    r.todayStatus === "Present"
                       ? "bg-emerald-600 text-white"
                       : "bg-slate-100 text-slate-700 hover:bg-emerald-50 hover:text-emerald-700"
                   }`}
@@ -230,9 +338,9 @@ export default function AttendanceView() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => markAttendance(r.id, "Absent")}
+                  onClick={() => markStudent(r, "Absent")}
                   className={`px-2.5 py-1 rounded-md text-xs font-medium inline-flex items-center gap-1 cursor-pointer ${
-                    r.status === "Absent"
+                    r.todayStatus === "Absent"
                       ? "bg-rose-600 text-white"
                       : "bg-slate-100 text-slate-700 hover:bg-rose-50 hover:text-rose-700"
                   }`}
@@ -240,34 +348,39 @@ export default function AttendanceView() {
                   <X className="w-3.5 h-3.5" />
                   Absent
                 </button>
-                <button
-                  type="button"
-                  onClick={() => openEditModal(r)}
-                  className="p-1.5 rounded-lg text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer"
-                  title="Edit attendance record"
-                >
-                  <Pencil className="w-4 h-4" />
-                </button>
               </div>
             ),
           },
         ]}
-        data={filtered}
+        data={rows}
       />
 
-      {/* Attendance Points Configuration */}
       <div className="bg-white rounded-xl border border-slate-200 p-6 shadow-2xs space-y-4">
-        <div>
-          <h2 className="text-base font-semibold text-slate-900">
-            Attendance Points Configuration
-          </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            All attendance reward values are configurable for future automated rules and are not automatically awarded in this frontend preview.
-          </p>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-slate-900">
+              Attendance Points Configuration
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Stored in Firestore (`attendanceRules/default`) and evaluated server-side when attendance is marked.
+            </p>
+          </div>
+          <label className="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={pointsConfig.enabled}
+              onChange={(e) =>
+                setPointsConfig({ ...pointsConfig, enabled: e.target.checked })
+              }
+              className="rounded border-slate-300 text-violet-600"
+            />
+            <span>Rewards Enabled</span>
+          </label>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
           <Input
-            label="Per Present Class (Points)"
+            label="Per Present Class (Pts)"
             type="number"
             min="0"
             value={pointsConfig.perPresentClassPoints}
@@ -279,7 +392,7 @@ export default function AttendanceView() {
             }
           />
           <Input
-            label="Weekly Attendance Bonus (Points)"
+            label="Weekly Bonus (Pts)"
             type="number"
             min="0"
             value={pointsConfig.weeklyAttendanceBonus}
@@ -291,7 +404,7 @@ export default function AttendanceView() {
             }
           />
           <Input
-            label="Monthly Attendance Bonus (Points)"
+            label="Monthly Bonus (Pts)"
             type="number"
             min="0"
             value={pointsConfig.monthlyAttendanceBonus}
@@ -302,71 +415,26 @@ export default function AttendanceView() {
               })
             }
           />
+          <Input
+            label="Minimum Attendance %"
+            type="number"
+            min="0"
+            max="100"
+            value={pointsConfig.minAttendancePercentage}
+            onChange={(e) =>
+              setPointsConfig({
+                ...pointsConfig,
+                minAttendancePercentage: e.target.value,
+              })
+            }
+          />
+        </div>
+        <div className="flex justify-end">
+          <Button onClick={handleSaveRules} disabled={savingRules}>
+            {savingRules ? "Saving Rules..." : "Save Attendance Rules"}
+          </Button>
         </div>
       </div>
-
-      {/* Edit Attendance Record Modal */}
-      <Modal
-        open={Boolean(editingRecord)}
-        onClose={() => setEditingRecord(null)}
-        title="Edit Attendance Record"
-        description={editingRecord?.studentName}
-        footer={
-          <>
-            <Button
-              variant="secondary"
-              onClick={() => setEditingRecord(null)}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" form="edit-attendance-form">
-              Save Record
-            </Button>
-          </>
-        }
-      >
-        <form
-          id="edit-attendance-form"
-          onSubmit={saveEdit}
-          className="space-y-4"
-        >
-          <div>
-            <label className="block text-sm font-medium text-slate-700 mb-1.5">
-              Status
-            </label>
-            <select
-              value={editForm.status}
-              onChange={(e) =>
-                setEditForm({ ...editForm, status: e.target.value })
-              }
-              className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900"
-            >
-              <option value="Present">Present</option>
-              <option value="Absent">Absent</option>
-            </select>
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <Input
-              label="Present Days"
-              type="number"
-              min="0"
-              value={editForm.presentDays}
-              onChange={(e) =>
-                setEditForm({ ...editForm, presentDays: e.target.value })
-              }
-            />
-            <Input
-              label="Absent Days"
-              type="number"
-              min="0"
-              value={editForm.absentDays}
-              onChange={(e) =>
-                setEditForm({ ...editForm, absentDays: e.target.value })
-              }
-            />
-          </div>
-        </form>
-      </Modal>
     </div>
   );
 }

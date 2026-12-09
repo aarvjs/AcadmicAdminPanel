@@ -1,13 +1,37 @@
+"use client";
+
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import PageHeader from "@/components/common/PageHeader";
 import StatusBadge from "@/components/common/StatusBadge";
 import Button from "@/components/common/Button";
-import { PURCHASES } from "@/lib/mockData";
+import { fetchPurchaseById } from "@/lib/services/adminFirestoreService";
 import { formatCurrency, formatDate } from "@/utils/formatters";
 
 export default function PurchaseDetailsView({ purchaseId }) {
-  const purchase = PURCHASES.find((p) => p.id === purchaseId);
+  const [purchase, setPurchase] = useState(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    fetchPurchaseById(purchaseId)
+      .then((doc) => {
+        if (active) setPurchase(doc);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [purchaseId]);
+
+  if (loading) {
+    return (
+      <div className="h-64 bg-white rounded-xl border border-slate-200 animate-pulse" />
+    );
+  }
 
   if (!purchase) {
     return (
@@ -46,8 +70,8 @@ export default function PurchaseDetailsView({ purchaseId }) {
             </h2>
           </div>
           <div className="flex items-center gap-2">
-            <StatusBadge status={purchase.paymentStatus} />
-            <StatusBadge status={purchase.enrollmentStatus} />
+            <StatusBadge status={purchase.paymentStatus || "Paid"} />
+            <StatusBadge status={purchase.enrollmentStatus || "Enrolled"} />
           </div>
         </div>
 
@@ -82,15 +106,21 @@ export default function PurchaseDetailsView({ purchaseId }) {
             </dd>
           </div>
           <div>
-            <dt className="text-xs text-slate-500">Course Price</dt>
+            <dt className="text-xs text-slate-500">Points Used</dt>
+            <dd className="font-medium text-slate-900 mt-0.5">
+              {purchase.pointsUsed || 0} pts
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-slate-500">Amount Paid</dt>
             <dd className="text-base font-semibold text-slate-900 mt-0.5">
-              {formatCurrency(purchase.price)}
+              {formatCurrency(purchase.amountPaid ?? purchase.price ?? 0)}
             </dd>
           </div>
           <div>
             <dt className="text-xs text-slate-500">Reward Points Credited</dt>
             <dd className="text-base font-semibold text-violet-700 mt-0.5">
-              {purchase.rewardPointsAwarded} pts
+              {purchase.rewardPointsAwarded || 0} pts
             </dd>
           </div>
         </dl>

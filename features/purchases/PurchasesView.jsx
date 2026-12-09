@@ -1,36 +1,66 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { Search, Eye, RotateCcw } from "lucide-react";
 import PageHeader from "@/components/common/PageHeader";
 import DataTable from "@/components/common/DataTable";
 import StatusBadge from "@/components/common/StatusBadge";
 import Input from "@/components/common/Input";
-import { COURSES, PURCHASES } from "@/lib/mockData";
+import { fetchCollection } from "@/lib/services/adminFirestoreService";
 import { formatCurrency, formatDate } from "@/utils/formatters";
 
 export default function PurchasesView() {
+  const [purchases, setPurchases] = useState([]);
+  const [courses, setCourses] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
   const [searchStudent, setSearchStudent] = useState("");
   const [courseFilter, setCourseFilter] = useState("All");
   const [paymentFilter, setPaymentFilter] = useState("All");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
 
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      try {
+        setLoading(true);
+        const [purchaseRows, courseRows] = await Promise.all([
+          fetchCollection("coursePurchases"),
+          fetchCollection("courses"),
+        ]);
+        if (!active) return;
+        setPurchases(purchaseRows);
+        setCourses(courseRows);
+      } catch (err) {
+        if (active) setError(err?.message || "Failed to load purchases.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+    load();
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const filtered = useMemo(() => {
     const q = searchStudent.trim().toLowerCase();
-    return PURCHASES.filter((p) => {
+    return purchases.filter((p) => {
       const matchesStudent =
         !q ||
-        p.studentName.toLowerCase().includes(q) ||
-        p.studentEmail.toLowerCase().includes(q) ||
-        p.id.toLowerCase().includes(q);
+        (p.studentName || "").toLowerCase().includes(q) ||
+        (p.studentEmail || "").toLowerCase().includes(q) ||
+        (p.id || "").toLowerCase().includes(q);
       const matchesCourse =
         courseFilter === "All" || p.courseName === courseFilter;
       const matchesPayment =
         paymentFilter === "All" || p.paymentStatus === paymentFilter;
-      const matchesFrom = !dateFrom || p.purchaseDate >= dateFrom;
-      const matchesTo = !dateTo || p.purchaseDate <= dateTo;
+      const pDate = p.purchaseDate || "";
+      const matchesFrom = !dateFrom || pDate >= dateFrom;
+      const matchesTo = !dateTo || pDate <= dateTo;
       return (
         matchesStudent &&
         matchesCourse &&
@@ -39,7 +69,7 @@ export default function PurchasesView() {
         matchesTo
       );
     });
-  }, [searchStudent, courseFilter, paymentFilter, dateFrom, dateTo]);
+  }, [purchases, searchStudent, courseFilter, paymentFilter, dateFrom, dateTo]);
 
   const resetFilters = () => {
     setSearchStudent("");
@@ -73,29 +103,30 @@ export default function PurchasesView() {
       ),
     },
     { key: "courseName", header: "Course" },
+    { key: "paymentMethod", header: "Method" },
     {
-      key: "purchaseDate",
-      header: "Purchase Date",
-      render: (r) => formatDate(r.purchaseDate),
+      key: "pointsUsed",
+      header: "Points Used",
+      render: (r) => `${r.pointsUsed || 0} pts`,
     },
     {
-      key: "price",
-      header: "Price",
+      key: "amountPaid",
+      header: "Amount Paid",
       render: (r) => (
         <span className="font-semibold text-slate-900">
-          {formatCurrency(r.price)}
+          {formatCurrency(r.amountPaid ?? r.price ?? 0)}
         </span>
       ),
     },
     {
-      key: "paymentStatus",
-      header: "Payment Status",
-      render: (r) => <StatusBadge status={r.paymentStatus} />,
+      key: "purchaseDate",
+      header: "Date",
+      render: (r) => formatDate(r.purchaseDate),
     },
     {
-      key: "enrollmentStatus",
-      header: "Enrollment Status",
-      render: (r) => <StatusBadge status={r.enrollmentStatus} />,
+      key: "paymentStatus",
+      header: "Status",
+      render: (r) => <StatusBadge status={r.paymentStatus || "Paid"} />,
     },
     {
       key: "actions",
@@ -117,7 +148,7 @@ export default function PurchasesView() {
     <div className="space-y-6">
       <PageHeader
         title="Course Purchases"
-        subtitle="Track student course payments, order statuses, and enrollment confirmations."
+        subtitle="Track student course payments, points used, and enrollment confirmations."
       />
 
       <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs space-y-3">
@@ -135,7 +166,7 @@ export default function PurchasesView() {
             aria-label="Filter by course"
           >
             <option value="All">All Courses</option>
-            {COURSES.map((c) => (
+            {courses.map((c) => (
               <option key={c.id} value={c.title}>
                 {c.title}
               </option>
@@ -184,7 +215,12 @@ export default function PurchasesView() {
         </div>
       </div>
 
-      <DataTable columns={columns} data={filtered} />
+      <DataTable
+        columns={columns}
+        data={filtered}
+        loading={loading}
+        error={error}
+      />
     </div>
   );
 }
