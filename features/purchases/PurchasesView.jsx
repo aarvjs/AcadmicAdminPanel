@@ -7,7 +7,11 @@ import PageHeader from "@/components/common/PageHeader";
 import DataTable from "@/components/common/DataTable";
 import StatusBadge from "@/components/common/StatusBadge";
 import Input from "@/components/common/Input";
-import { fetchCollection } from "@/lib/services/adminFirestoreService";
+import Button from "@/components/common/Button";
+import {
+  approvePendingCoursePurchaseViaAdmin,
+  fetchCollection,
+} from "@/lib/services/adminFirestoreService";
 import { formatCurrency, formatDate } from "@/utils/formatters";
 
 export default function PurchasesView() {
@@ -15,6 +19,7 @@ export default function PurchasesView() {
   const [courses, setCourses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [approvingId, setApprovingId] = useState("");
 
   const [searchStudent, setSearchStudent] = useState("");
   const [courseFilter, setCourseFilter] = useState("All");
@@ -79,6 +84,25 @@ export default function PurchasesView() {
     setDateTo("");
   };
 
+  const handleApprovePurchase = async (purchase) => {
+    try {
+      setError("");
+      setApprovingId(purchase.id);
+      await approvePendingCoursePurchaseViaAdmin(purchase.id);
+      setPurchases((prev) =>
+        prev.map((p) =>
+          p.id === purchase.id
+            ? { ...p, paymentStatus: "Paid", enrollmentStatus: "Enrolled" }
+            : p
+        )
+      );
+    } catch (err) {
+      setError(err?.message || "Failed to approve course purchase.");
+    } finally {
+      setApprovingId("");
+    }
+  };
+
   const columns = [
     {
       key: "id",
@@ -130,16 +154,27 @@ export default function PurchasesView() {
     },
     {
       key: "actions",
-      header: "Details",
+      header: "Actions",
       align: "right",
       render: (r) => (
-        <Link
-          href={`/purchases/${r.id}`}
-          className="inline-flex items-center gap-1 text-xs font-medium text-violet-700 hover:underline"
-        >
-          <Eye className="w-3.5 h-3.5" />
-          View
-        </Link>
+        <div className="inline-flex items-center justify-end gap-2">
+          {r.enrollmentStatus === "Pending" && (
+            <Button
+              size="sm"
+              onClick={() => handleApprovePurchase(r)}
+              disabled={approvingId === r.id}
+            >
+              {approvingId === r.id ? "Approving..." : "Approve & Enroll"}
+            </Button>
+          )}
+          <Link
+            href={`/purchases/${r.id}`}
+            className="inline-flex items-center gap-1 text-xs font-medium text-violet-700 hover:underline"
+          >
+            <Eye className="w-3.5 h-3.5" />
+            View
+          </Link>
+        </div>
       ),
     },
   ];

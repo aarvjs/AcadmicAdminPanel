@@ -93,6 +93,7 @@ export default function TasksView() {
     e.preventDefault();
     if (!taskForm.title.trim()) return;
     setSaving(true);
+    setError("");
     try {
       const id = await saveTask(editingTask?.id || null, taskForm);
       const nextDoc = {
@@ -108,6 +109,8 @@ export default function TasksView() {
         setTasks((prev) => [nextDoc, ...prev]);
       }
       setTaskModalOpen(false);
+    } catch (err) {
+      setError(err?.message || "Failed to save task.");
     } finally {
       setSaving(false);
     }
