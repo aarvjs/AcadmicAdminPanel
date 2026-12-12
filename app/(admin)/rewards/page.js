@@ -1,5 +1,5 @@
-import RewardsView from "@/features/rewards/RewardsView";
+import { redirect } from "next/navigation";
 
-export default function RewardsPage() {
-  return <RewardsView />;
+export default function RewardsRedirectPage() {
+  redirect("/certifications");
 }

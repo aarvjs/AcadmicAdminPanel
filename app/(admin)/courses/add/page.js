@@ -1,5 +1,5 @@
-import AddCourseForm from "@/features/courses/AddCourseForm";
+import { redirect } from "next/navigation";
 
-export default function AddCoursePage() {
-  return <AddCourseForm />;
+export default function CoursesAddRedirectPage() {
+  redirect("/certifications");
 }

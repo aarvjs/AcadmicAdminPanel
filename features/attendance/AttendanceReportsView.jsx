@@ -20,30 +20,33 @@ import { useIsClient } from "@/hooks/useIsClient";
 import { fetchCollection } from "@/lib/services/adminFirestoreService";
 import { formatDate } from "@/utils/formatters";
 
+const SEMESTERS = [
+  "Semester 1",
+  "Semester 2",
+  "Semester 3",
+  "Semester 4",
+  "Semester 5",
+  "Semester 6",
+];
+
 export default function AttendanceReportsView() {
   const mounted = useIsClient();
   const [records, setRecords] = useState([]);
-  const [courses, setCourses] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  const [courseFilter, setCourseFilter] = useState("All");
+  const [programFilter, setProgramFilter] = useState("All");
+  const [semesterFilter, setSemesterFilter] = useState("All");
   const [statusFilter, setStatusFilter] = useState("All");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
 
   useEffect(() => {
     let active = true;
     async function load() {
       try {
         setLoading(true);
-        const [attRows, courseRows] = await Promise.all([
-          fetchCollection("attendance", "date"),
-          fetchCollection("courses"),
-        ]);
+        const attRows = await fetchCollection("attendance");
         if (!active) return;
         setRecords(attRows);
-        setCourses(courseRows);
       } catch (err) {
         if (active) setError(err?.message || "Failed to load attendance logs.");
       } finally {
@@ -56,37 +59,49 @@ export default function AttendanceReportsView() {
     };
   }, []);
 
+  const programOptions = useMemo(() => {
+    const set = new Set(["2-Year Program", "3-Year Program"]);
+    records.forEach((r) => {
+      if (r.program) set.add(r.program);
+    });
+    return Array.from(set);
+  }, [records]);
+
   const filtered = useMemo(() => {
     return records.filter((r) => {
-      const matchesCourse = courseFilter === "All" || r.course === courseFilter;
-      const matchesStatus = statusFilter === "All" || r.status === statusFilter;
-      const matchesFrom = !dateFrom || (r.date || "") >= dateFrom;
-      const matchesTo = !dateTo || (r.date || "") <= dateTo;
-      return matchesCourse && matchesStatus && matchesFrom && matchesTo;
+      const matchesProg =
+        programFilter === "All" || r.program === programFilter;
+      const matchesSem =
+        semesterFilter === "All" || r.semester === semesterFilter;
+      const matchesStatus =
+        statusFilter === "All" || r.status === statusFilter;
+      return matchesProg && matchesSem && matchesStatus;
     });
-  }, [records, courseFilter, statusFilter, dateFrom, dateTo]);
+  }, [records, programFilter, semesterFilter, statusFilter]);
 
   const chartData = useMemo(() => {
-    return filtered.slice(0, 10).map((r) => ({
+    return filtered.slice(0, 12).map((r) => ({
       name: (r.studentName || "Student").split(" ")[0],
-      percentage: r.totalClasses
-        ? Math.round((r.presentDays / r.totalClasses) * 100)
-        : 0,
+      percentage:
+        r.percentage !== undefined
+          ? Number(r.percentage)
+          : r.totalClasses
+            ? Math.round((r.presentDays / r.totalClasses) * 100)
+            : 0,
     }));
   }, [filtered]);
 
   const resetFilters = () => {
-    setCourseFilter("All");
+    setProgramFilter("All");
+    setSemesterFilter("All");
     setStatusFilter("All");
-    setDateFrom("");
-    setDateTo("");
   };
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Attendance Reports"
-        subtitle="Filter attendance metrics across courses and date ranges."
+        subtitle="Review semester-wise student attendance percentages and reward points credited."
         actions={
           <Link href="/attendance">
             <Button variant="secondary">
@@ -98,17 +113,30 @@ export default function AttendanceReportsView() {
       />
 
       <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-2xs space-y-3">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <select
-            value={courseFilter}
-            onChange={(e) => setCourseFilter(e.target.value)}
+            value={programFilter}
+            onChange={(e) => setProgramFilter(e.target.value)}
             className="rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700"
-            aria-label="Filter report by course"
+            aria-label="Filter report by program"
           >
-            <option value="All">All Courses</option>
-            {courses.map((c) => (
-              <option key={c.id} value={c.title}>
-                {c.title}
+            <option value="All">All Programs</option>
+            {programOptions.map((prog) => (
+              <option key={prog} value={prog}>
+                {prog}
+              </option>
+            ))}
+          </select>
+          <select
+            value={semesterFilter}
+            onChange={(e) => setSemesterFilter(e.target.value)}
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700"
+            aria-label="Filter report by semester"
+          >
+            <option value="All">All Semesters</option>
+            {SEMESTERS.map((sem) => (
+              <option key={sem} value={sem}>
+                {sem}
               </option>
             ))}
           </select>
@@ -119,23 +147,9 @@ export default function AttendanceReportsView() {
             aria-label="Filter report by status"
           >
             <option value="All">All Statuses</option>
-            <option value="Present">Present</option>
-            <option value="Absent">Absent</option>
+            <option value="Qualified">Qualified</option>
+            <option value="Recorded">Recorded</option>
           </select>
-          <input
-            type="date"
-            value={dateFrom}
-            onChange={(e) => setDateFrom(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700"
-            aria-label="From date"
-          />
-          <input
-            type="date"
-            value={dateTo}
-            onChange={(e) => setDateTo(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-700"
-            aria-label="To date"
-          />
         </div>
         <div className="flex items-center justify-between text-xs text-slate-500">
           <span>
@@ -185,25 +199,50 @@ export default function AttendanceReportsView() {
         error={error}
         columns={[
           { key: "studentName", header: "Student" },
-          { key: "course", header: "Course" },
+          {
+            key: "program",
+            header: "Program",
+            render: (r) => r.program || "-",
+          },
+          {
+            key: "semester",
+            header: "Semester",
+            render: (r) => r.semester || r.course || "-",
+          },
+          {
+            key: "percentage",
+            header: "Attendance %",
+            render: (r) => {
+              const pct =
+                r.percentage !== undefined
+                  ? r.percentage
+                  : r.totalClasses
+                    ? Math.round((r.presentDays / r.totalClasses) * 100)
+                    : 0;
+              return <span className="font-semibold text-slate-900">{pct}%</span>;
+            },
+          },
+          {
+            key: "pointsAwarded",
+            header: "Points Credited",
+            render: (r) =>
+              r.pointsAwarded ? (
+                <span className="font-semibold text-emerald-700">
+                  +{r.pointsAwarded} pts
+                </span>
+              ) : (
+                "0 pts"
+              ),
+          },
           {
             key: "date",
-            header: "Date",
+            header: "Updated",
             render: (r) => formatDate(r.date),
-          },
-          { key: "totalClasses", header: "Total Classes" },
-          { key: "presentDays", header: "Present" },
-          { key: "absentDays", header: "Absent" },
-          {
-            key: "pct",
-            header: "Attendance %",
-            render: (r) =>
-              `${r.totalClasses ? Math.round((r.presentDays / r.totalClasses) * 100) : 0}%`,
           },
           {
             key: "status",
             header: "Status",
-            render: (r) => <StatusBadge status={r.status} />,
+            render: (r) => <StatusBadge status={r.status || "Recorded"} />,
           },
         ]}
         data={filtered}

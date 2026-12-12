@@ -21,7 +21,7 @@ const DEFAULT_TIERS = [
 export default function SettingsView() {
   const { user, profile } = useAdminAuth();
   const [settings, setSettings] = useState({
-    academyName: "IPS(T) Academy",
+    academyName: "IPST Academy",
     tagline: "Be Technical Be Professional",
     contactEmail: "admin@ipstacademy.in",
     contactPhone: "",

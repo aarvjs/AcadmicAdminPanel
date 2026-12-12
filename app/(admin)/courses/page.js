@@ -1,5 +1,5 @@
-import CoursesView from "@/features/courses/CoursesView";
+import { redirect } from "next/navigation";
 
-export default function CoursesPage() {
-  return <CoursesView />;
+export default function CoursesRedirectPage() {
+  redirect("/certifications");
 }

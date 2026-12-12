@@ -12,13 +12,12 @@ import {
   fetchStudentById,
   fetchStudentSubRecords,
 } from "@/lib/services/adminFirestoreService";
-import { formatCurrency, formatDate } from "@/utils/formatters";
+import { formatDate } from "@/utils/formatters";
 
 const TABS = [
   { id: "overview", label: "Overview" },
-  { id: "courses", label: "Courses & Purchases" },
   { id: "attendance", label: "Attendance History" },
-  { id: "points", label: "Points & Rewards" },
+  { id: "points", label: "Points & Claims" },
 ];
 
 export default function StudentDetailsView({ studentId }) {
@@ -196,74 +195,34 @@ export default function StudentDetailsView({ studentId }) {
         </div>
       )}
 
-      {activeTab === "courses" && (
-        <div className="space-y-5">
-          <div className="bg-white rounded-xl border border-slate-200 p-5">
-            <h3 className="text-sm font-semibold text-slate-900 mb-3">
-              Enrolled Courses
-            </h3>
-            {(student.enrolledCourses || []).length === 0 ? (
-              <p className="text-xs text-slate-400">No enrolled courses yet.</p>
-            ) : (
-              <div className="flex flex-wrap gap-2">
-                {student.enrolledCourses.map((course) => (
-                  <span
-                    key={course}
-                    className="px-3 py-1.5 rounded-lg bg-violet-50 text-violet-700 border border-violet-200 text-xs font-medium"
-                  >
-                    {course}
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="space-y-3">
-            <h3 className="text-sm font-semibold text-slate-900">
-              Course Purchase History
-            </h3>
-            <DataTable
-              columns={[
-                { key: "id", header: "Order ID" },
-                { key: "courseName", header: "Course" },
-                {
-                  key: "purchaseDate",
-                  header: "Date",
-                  render: (r) => formatDate(r.purchaseDate),
-                },
-                {
-                  key: "price",
-                  header: "Price",
-                  render: (r) => formatCurrency(r.price),
-                },
-                {
-                  key: "paymentStatus",
-                  header: "Payment",
-                  render: (r) => <StatusBadge status={r.paymentStatus} />,
-                },
-              ]}
-              data={subRecords.purchases}
-            />
-          </div>
-        </div>
-      )}
-
       {activeTab === "attendance" && (
         <DataTable
           columns={[
             {
               key: "date",
-              header: "Date",
+              header: "Updated",
               render: (r) => formatDate(r.date),
             },
-            { key: "course", header: "Course" },
-            { key: "totalClasses", header: "Total Classes" },
-            { key: "presentDays", header: "Present Days" },
-            { key: "absentDays", header: "Absent Days" },
+            {
+              key: "semester",
+              header: "Semester",
+              render: (r) => r.semester || r.course || "-",
+            },
+            {
+              key: "percentage",
+              header: "Attendance %",
+              render: (r) =>
+                r.percentage !== undefined ? `${r.percentage}%` : "-",
+            },
+            {
+              key: "pointsAwarded",
+              header: "Points Credited",
+              render: (r) => `${r.pointsAwarded || 0} pts`,
+            },
             {
               key: "status",
               header: "Status",
-              render: (r) => <StatusBadge status={r.status} />,
+              render: (r) => <StatusBadge status={r.status || "Recorded"} />,
             },
           ]}
           data={subRecords.attendance}

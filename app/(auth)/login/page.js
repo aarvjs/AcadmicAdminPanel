@@ -55,7 +55,7 @@ export default function AdminLoginPage() {
       <div className="mb-6">
         <h2 className="text-xl font-semibold text-slate-900">Admin Sign In</h2>
         <p className="text-sm text-slate-500 mt-1">
-          Sign in with your administrator account to manage IPS(T) Academy.
+          Sign in with your administrator account to manage IPST Academy.
         </p>
       </div>
 

@@ -62,7 +62,7 @@ export default function AdminProfileView() {
             </h2>
             <p className="text-xs text-slate-500 mt-0.5 inline-flex items-center gap-1.5">
               <ShieldCheck className="w-3.5 h-3.5 text-violet-600" />
-              {form.roleTitle} • IPS(T) Academy
+              {form.roleTitle} • IPST Academy
             </p>
           </div>
         </div>

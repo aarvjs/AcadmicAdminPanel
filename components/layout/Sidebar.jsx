@@ -26,7 +26,7 @@ export default function Sidebar({ collapsed, onToggleCollapse, onLogout }) {
           <div className="w-12 h-8 rounded-md bg-white border border-slate-200 flex items-center justify-center shrink-0 overflow-hidden p-0.5">
             <Image
               src="/images/ipst-logo.jpg"
-              alt="IPS(T) Academy"
+              alt="IPST Academy"
               width={48}
               height={30}
               className="object-contain w-full h-full"
@@ -35,7 +35,7 @@ export default function Sidebar({ collapsed, onToggleCollapse, onLogout }) {
           {!collapsed && (
             <div className="min-w-0">
               <p className="text-sm font-semibold text-slate-900 truncate">
-                IPS(T) Academy
+                IPST Academy
               </p>
               <p className="text-[11px] text-slate-500 truncate">Admin Portal</p>
             </div>

@@ -5,8 +5,8 @@ import { useEffect, useMemo, useState } from "react";
 import {
   Users,
   UserCheck,
-  BookOpen,
-  ShoppingBag,
+  Award,
+  GraduationCap,
   Coins,
   Share2,
   CalendarCheck,
@@ -33,8 +33,13 @@ import StatusBadge from "@/components/common/StatusBadge";
 import Avatar from "@/components/common/Avatar";
 import Button from "@/components/common/Button";
 import { useIsClient } from "@/hooks/useIsClient";
-import { fetchCollection } from "@/lib/services/adminFirestoreService";
-import { formatCurrency, formatDate, formatNumber } from "@/utils/formatters";
+import {
+  DEFAULT_ACADEMY_PROGRAMS,
+  STATIC_GLOBAL_CERTIFICATIONS,
+  fetchCollection,
+  fetchProgramsConfig,
+} from "@/lib/services/adminFirestoreService";
+import { formatDate, formatNumber } from "@/utils/formatters";
 
 export default function DashboardOverview() {
   const mounted = useIsClient();
@@ -42,8 +47,8 @@ export default function DashboardOverview() {
   const [error, setError] = useState("");
   const [data, setData] = useState({
     students: [],
-    courses: [],
-    purchases: [],
+    certifications: STATIC_GLOBAL_CERTIFICATIONS,
+    programs: DEFAULT_ACADEMY_PROGRAMS,
     transactions: [],
     referrals: [],
     attendance: [],
@@ -59,8 +64,8 @@ export default function DashboardOverview() {
         setLoading(true);
         const [
           students,
-          courses,
-          purchases,
+          certRows,
+          programs,
           transactions,
           referrals,
           attendance,
@@ -69,11 +74,11 @@ export default function DashboardOverview() {
           redemptions,
         ] = await Promise.all([
           fetchCollection("students"),
-          fetchCollection("courses"),
-          fetchCollection("coursePurchases"),
+          fetchCollection("rewards"),
+          fetchProgramsConfig(),
           fetchCollection("pointTransactions"),
           fetchCollection("referrals"),
-          fetchCollection("attendance", "date"),
+          fetchCollection("attendance"),
           fetchCollection("tasks"),
           fetchCollection("taskSubmissions"),
           fetchCollection("redemptions"),
@@ -81,8 +86,9 @@ export default function DashboardOverview() {
         if (!active) return;
         setData({
           students,
-          courses,
-          purchases,
+          certifications:
+            certRows.length > 0 ? certRows : STATIC_GLOBAL_CERTIFICATIONS,
+          programs,
           transactions,
           referrals,
           attendance,
@@ -125,23 +131,26 @@ export default function DashboardOverview() {
     return {
       totalStudents: data.students.length,
       activeStudents,
-      totalCourses: data.courses.length,
-      totalPurchases: data.purchases.length,
+      totalCertifications: data.certifications.length,
+      totalPrograms: data.programs.length,
       totalPointsDistributed,
       totalReferrals: data.referrals.length,
       attendanceOverview: avgAttendance,
-      totalRewardsRedeemed: data.redemptions.length,
+      totalClaims: data.redemptions.length,
       totalTasks: data.tasks.length,
       pendingSubmissions,
     };
   }, [data]);
 
-  const courseChartData = useMemo(() => {
-    return data.courses.slice(0, 6).map((c) => ({
-      course: c.title.slice(0, 12),
-      enrolled: Number(c.enrolledCount || 0),
-    }));
-  }, [data.courses]);
+  const certChartData = useMemo(() => {
+    return [...data.certifications]
+      .sort((a, b) => Number(a.requiredPoints || 0) - Number(b.requiredPoints || 0))
+      .slice(0, 6)
+      .map((c) => ({
+        cert: (c.examCode || c.name || "").slice(0, 10),
+        points: Number(c.requiredPoints || 0),
+      }));
+  }, [data.certifications]);
 
   const studentGrowthData = useMemo(() => {
     const grouped = new Map();
@@ -158,18 +167,24 @@ export default function DashboardOverview() {
   }, [data.students]);
 
   const attendanceChartData = useMemo(() => {
-    const byDate = new Map();
+    const bySem = new Map();
     data.attendance.forEach((r) => {
-      const d = r.date || "Recent";
-      const entry = byDate.get(d) || { date: d, present: 0, total: 0 };
-      entry.total += 1;
-      if (r.status === "Present") entry.present += 1;
-      byDate.set(d, entry);
+      const label = r.semester || r.date || "Recent";
+      const entry = bySem.get(label) || { label, sum: 0, count: 0 };
+      const pct =
+        r.percentage !== undefined
+          ? Number(r.percentage)
+          : r.status === "Present"
+            ? 100
+            : 0;
+      entry.sum += pct;
+      entry.count += 1;
+      bySem.set(label, entry);
     });
-    return Array.from(byDate.values())
+    return Array.from(bySem.values())
       .map((e) => ({
-        week: e.date,
-        rate: e.total ? Math.round((e.present / e.total) * 100) : 0,
+        week: e.label,
+        rate: e.count ? Math.round(e.sum / e.count) : 0,
       }))
       .slice(-6);
   }, [data.attendance]);
@@ -189,7 +204,7 @@ export default function DashboardOverview() {
     <div className="space-y-6">
       <PageHeader
         title="Academy Overview"
-        subtitle="Live Firestore overview of students, courses, purchases, points, tasks, and attendance."
+        subtitle="Live Firestore overview of students, programs, certifications, points, tasks, and attendance."
         actions={
           <>
             <Link href="/students/add">
@@ -198,10 +213,10 @@ export default function DashboardOverview() {
                 Add Student
               </Button>
             </Link>
-            <Link href="/courses/add">
+            <Link href="/certifications">
               <Button size="md">
-                <Plus className="w-4 h-4" />
-                Add Course
+                <Award className="w-4 h-4" />
+                Certifications
               </Button>
             </Link>
           </>
@@ -233,15 +248,15 @@ export default function DashboardOverview() {
               accent="emerald"
             />
             <StatCard
-              label="Total Courses"
-              value={formatNumber(stats.totalCourses)}
-              icon={BookOpen}
+              label="Global Certifications"
+              value={formatNumber(stats.totalCertifications)}
+              icon={Award}
               accent="blue"
             />
             <StatCard
-              label="Course Purchases"
-              value={formatNumber(stats.totalPurchases)}
-              icon={ShoppingBag}
+              label="Academy Programs"
+              value={formatNumber(stats.totalPrograms)}
+              icon={GraduationCap}
               accent="violet"
             />
             <StatCard
@@ -263,8 +278,8 @@ export default function DashboardOverview() {
               accent="emerald"
             />
             <StatCard
-              label="Rewards Redeemed"
-              value={formatNumber(stats.totalRewardsRedeemed)}
+              label="Certificate Claims"
+              value={formatNumber(stats.totalClaims)}
               subtext={`${stats.totalTasks} tasks • ${stats.pendingSubmissions} pending`}
               icon={Gift}
               accent="amber"
@@ -276,7 +291,8 @@ export default function DashboardOverview() {
               <ClipboardCheck className="w-4 h-4 text-violet-600" />
               <span>
                 <strong>{stats.totalTasks}</strong> published tasks •{" "}
-                <strong>{stats.pendingSubmissions}</strong> submissions awaiting review
+                <strong>{stats.pendingSubmissions}</strong> submissions awaiting
+                review
               </span>
             </div>
             <Link
@@ -296,9 +312,7 @@ export default function DashboardOverview() {
             <h2 className="text-sm font-semibold text-slate-900">
               Student Growth
             </h2>
-            <p className="text-xs text-slate-500">
-              Registrations by month
-            </p>
+            <p className="text-xs text-slate-500">Registrations by month</p>
           </div>
           <div className="h-60 w-full">
             {mounted && studentGrowthData.length > 0 ? (
@@ -337,31 +351,31 @@ export default function DashboardOverview() {
         <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs">
           <div className="mb-4">
             <h2 className="text-sm font-semibold text-slate-900">
-              Course Enrollment
+              Global Certification Tiers
             </h2>
             <p className="text-xs text-slate-500">
-              Enrolled students by course
+              Required reward points per track
             </p>
           </div>
           <div className="h-60 w-full">
-            {mounted && courseChartData.length > 0 ? (
+            {mounted && certChartData.length > 0 ? (
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={courseChartData}>
+                <BarChart data={certChartData}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
-                  <XAxis dataKey="course" tick={{ fontSize: 11, fill: "#64748b" }} />
+                  <XAxis dataKey="cert" tick={{ fontSize: 11, fill: "#64748b" }} />
                   <YAxis tick={{ fontSize: 12, fill: "#64748b" }} />
                   <Tooltip />
                   <Bar
-                    dataKey="enrolled"
+                    dataKey="points"
                     fill="#7c3aed"
                     radius={[6, 6, 0, 0]}
-                    name="Enrolled"
+                    name="Required Points"
                   />
                 </BarChart>
               </ResponsiveContainer>
             ) : (
               <div className="h-full flex items-center justify-center text-xs text-slate-400">
-                No course enrollment data yet
+                No certification data yet
               </div>
             )}
           </div>
@@ -370,10 +384,10 @@ export default function DashboardOverview() {
         <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs">
           <div className="mb-4">
             <h2 className="text-sm font-semibold text-slate-900">
-              Attendance Trend
+              Attendance Overview
             </h2>
             <p className="text-xs text-slate-500">
-              Recent attendance rate (%)
+              Average attendance % by semester
             </p>
           </div>
           <div className="h-60 w-full">
@@ -449,35 +463,36 @@ export default function DashboardOverview() {
         <div className="bg-white rounded-xl border border-slate-200 p-5 shadow-2xs">
           <div className="flex items-center justify-between mb-4">
             <h2 className="text-sm font-semibold text-slate-900">
-              Recent Course Purchases
+              Recent Certificate Claims
             </h2>
             <Link
-              href="/purchases"
+              href="/certifications"
               className="text-xs font-medium text-violet-600 hover:underline"
             >
               View all
             </Link>
           </div>
-          {data.purchases.length === 0 ? (
-            <p className="text-xs text-slate-400 py-4">No course purchases yet.</p>
+          {data.redemptions.length === 0 ? (
+            <p className="text-xs text-slate-400 py-4">
+              No certificate claims submitted yet.
+            </p>
           ) : (
             <div className="space-y-3.5">
-              {data.purchases.slice(0, 4).map((purchase) => (
-                <Link
-                  key={purchase.id}
-                  href={`/purchases/${purchase.id}`}
+              {data.redemptions.slice(0, 4).map((claim) => (
+                <div
+                  key={claim.id}
                   className="flex items-center justify-between gap-3 p-2 -mx-2 rounded-lg hover:bg-slate-50 transition-colors"
                 >
                   <div className="min-w-0">
                     <p className="text-sm font-medium text-slate-900 truncate">
-                      {purchase.courseName}
+                      {claim.prizeName || claim.certificationName || "Certificate"}
                     </p>
                     <p className="text-xs text-slate-500 truncate">
-                      {purchase.studentName} • {formatCurrency(purchase.price)}
+                      {claim.studentName} • {claim.requiredPoints || 0} pts
                     </p>
                   </div>
-                  <StatusBadge status={purchase.paymentStatus || "Paid"} />
-                </Link>
+                  <StatusBadge status={claim.status || "Pending"} />
+                </div>
               ))}
             </div>
           )}
@@ -496,7 +511,9 @@ export default function DashboardOverview() {
             </Link>
           </div>
           {data.transactions.length === 0 ? (
-            <p className="text-xs text-slate-400 py-4">No transactions recorded yet.</p>
+            <p className="text-xs text-slate-400 py-4">
+              No transactions recorded yet.
+            </p>
           ) : (
             <div className="space-y-4">
               {data.transactions.slice(0, 4).map((tx) => (

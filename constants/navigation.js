@@ -1,10 +1,9 @@
 import {
   LayoutDashboard,
   Users,
-  BookOpen,
-  ShoppingBag,
+  Award,
+  GraduationCap,
   Coins,
-  Gift,
   Share2,
   ClipboardCheck,
   CalendarCheck,
@@ -20,15 +19,14 @@ export const SIDEBAR_SECTIONS = [
     items: [
       { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
       { label: "Students", href: "/students", icon: Users },
-      { label: "Courses", href: "/courses", icon: BookOpen },
-      { label: "Course Purchases", href: "/purchases", icon: ShoppingBag },
+      { label: "Certifications", href: "/certifications", icon: Award },
+      { label: "Programs & Semesters", href: "/programs", icon: GraduationCap },
     ],
   },
   {
     title: "Rewards Management",
     items: [
       { label: "Points Management", href: "/points", icon: Coins },
-      { label: "Rewards & Prizes", href: "/rewards", icon: Gift },
       { label: "Referral Management", href: "/referrals", icon: Share2 },
       { label: "Tasks", href: "/tasks", icon: ClipboardCheck },
     ],

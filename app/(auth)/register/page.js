@@ -197,7 +197,7 @@ export default function AdminRegisterPage() {
           Admin Registration
         </h2>
         <p className="text-sm text-slate-500 mt-1">
-          Create your administrator account for IPS(T) Academy Rewards.
+          Create your administrator account for IPST Academy Rewards.
         </p>
       </div>
 
@@ -218,7 +218,7 @@ export default function AdminRegisterPage() {
         <Input
           label="Admin Name"
           name="name"
-          placeholder="e.g. IPS(T) Administrator"
+          placeholder="e.g. IPST Administrator"
           icon={User}
           value={form.name}
           error={errors.name}

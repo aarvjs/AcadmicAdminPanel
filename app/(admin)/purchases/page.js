@@ -1,5 +1,5 @@
-import PurchasesView from "@/features/purchases/PurchasesView";
+import { redirect } from "next/navigation";
 
-export default function PurchasesPage() {
-  return <PurchasesView />;
+export default function PurchasesRedirectPage() {
+  redirect("/certifications");
 }

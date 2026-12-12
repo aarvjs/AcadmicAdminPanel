@@ -7,20 +7,21 @@ import PageHeader from "@/components/common/PageHeader";
 import Input from "@/components/common/Input";
 import Button from "@/components/common/Button";
 import {
+  DEFAULT_ACADEMY_PROGRAMS,
   createStudentViaFunction,
-  fetchCollection,
+  fetchProgramsConfig,
 } from "@/lib/services/adminFirestoreService";
 import { isValidEmail, isValidPhone, validateRequired } from "@/utils/validators";
 
 export default function AddStudentForm() {
-  const [courses, setCourses] = useState([]);
+  const [programs, setPrograms] = useState(DEFAULT_ACADEMY_PROGRAMS);
   const [form, setForm] = useState({
     fullName: "",
     email: "",
     mobile: "",
     referralCode: "",
     initialPoints: "",
-    courseId: "",
+    program: DEFAULT_ACADEMY_PROGRAMS[1]?.name || "3-Year Program",
   });
   const [errors, setErrors] = useState({});
   const [submitError, setSubmitError] = useState("");
@@ -28,8 +29,19 @@ export default function AddStudentForm() {
   const [createdResult, setCreatedResult] = useState(null);
 
   useEffect(() => {
-    fetchCollection("courses")
-      .then((rows) => setCourses(rows.filter((c) => c.status === "Active")))
+    fetchProgramsConfig()
+      .then((rows) => {
+        const active = (rows || []).filter((p) => p.status !== "Inactive");
+        if (active.length > 0) {
+          setPrograms(active);
+          setForm((prev) => ({
+            ...prev,
+            program: active.some((p) => p.name === prev.program)
+              ? prev.program
+              : active[0].name,
+          }));
+        }
+      })
       .catch(() => {});
   }, []);
 
@@ -71,7 +83,7 @@ export default function AddStudentForm() {
         mobile: form.mobile.trim(),
         referralCode: form.referralCode.trim(),
         initialPoints: form.initialPoints ? Number(form.initialPoints) : 0,
-        courseId: form.courseId,
+        program: form.program,
       });
       setCreatedResult(res);
       setForm({
@@ -80,7 +92,7 @@ export default function AddStudentForm() {
         mobile: "",
         referralCode: "",
         initialPoints: "",
-        courseId: "",
+        program: programs[0]?.name || "3-Year Program",
       });
     } catch (err) {
       setSubmitError(
@@ -95,7 +107,7 @@ export default function AddStudentForm() {
     <div className="space-y-6 max-w-3xl">
       <PageHeader
         title="Add New Student"
-        subtitle="Provision a student account directly through Firebase Cloud Functions."
+        subtitle="Create a student profile in Firebase Auth and Firestore under an academy program."
         actions={
           <Link href="/students">
             <Button variant="secondary">
@@ -109,7 +121,7 @@ export default function AddStudentForm() {
       <div className="rounded-xl bg-violet-50 border border-violet-200 p-4 flex items-start gap-3">
         <Info className="w-4 h-4 text-violet-700 shrink-0 mt-0.5" />
         <p className="text-xs sm:text-sm text-violet-900 leading-relaxed">
-          Student accounts are provisioned securely via Firebase Admin SDK. No plaintext passwords are stored or exposed; the student sets their own password via the generated activation link before signing into the Flutter app.
+          Student accounts are provisioned directly in Firebase Auth & Firestore. A password setup email is automatically sent so the student can sign into the IPST Student App.
         </p>
       </div>
 
@@ -183,21 +195,20 @@ export default function AddStudentForm() {
 
         <div>
           <label
-            htmlFor="course-assignment"
+            htmlFor="program-assignment"
             className="block text-sm font-medium text-slate-700 mb-1.5"
           >
-            Course Assignment (Optional)
+            Academy Program *
           </label>
           <select
-            id="course-assignment"
-            value={form.courseId}
-            onChange={(e) => setForm({ ...form, courseId: e.target.value })}
+            id="program-assignment"
+            value={form.program}
+            onChange={(e) => setForm({ ...form, program: e.target.value })}
             className="w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-violet-600"
           >
-            <option value="">No initial course assigned</option>
-            {courses.map((course) => (
-              <option key={course.id} value={course.id}>
-                {course.title} ({course.duration})
+            {programs.map((prog) => (
+              <option key={prog.id} value={prog.name}>
+                {prog.displayLabel || prog.name}
               </option>
             ))}
           </select>
@@ -222,22 +233,13 @@ export default function AddStudentForm() {
             Student ID: <strong>{createdResult.studentId}</strong> • Referral Code:{" "}
             <strong className="font-mono">{createdResult.referralCode}</strong>
           </p>
-          {createdResult.passwordSetupLink ? (
-            <div className="pt-1">
-              <p className="text-xs text-slate-500 mb-1">
-                Password Setup Link (share securely with student):
-              </p>
-              <code className="block p-2.5 rounded-lg bg-slate-50 border border-slate-200 text-[11px] break-all text-slate-700">
-                {createdResult.passwordSetupLink}
-              </code>
-            </div>
-          ) : createdResult.passwordSetupEmailSentTo ? (
+          {createdResult.passwordSetupEmailSentTo && (
             <p className="text-xs text-emerald-700">
               A password setup email has been sent to{" "}
               <strong>{createdResult.passwordSetupEmailSentTo}</strong> so the
               student can set their password and sign into the Flutter app.
             </p>
-          ) : null}
+          )}
         </div>
       )}
     </div>

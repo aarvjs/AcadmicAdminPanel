@@ -5,23 +5,20 @@ import PageHeader from "@/components/common/PageHeader";
 import StatCard from "@/components/common/StatCard";
 import DataTable from "@/components/common/DataTable";
 import StatusBadge from "@/components/common/StatusBadge";
-import { fetchCollection } from "@/lib/services/adminFirestoreService";
-import { formatCurrency, formatDate, formatNumber } from "@/utils/formatters";
 import {
-  Users,
-  ShoppingBag,
-  Coins,
-  Gift,
-} from "lucide-react";
+  STATIC_GLOBAL_CERTIFICATIONS,
+  fetchCollection,
+} from "@/lib/services/adminFirestoreService";
+import { formatDate, formatNumber } from "@/utils/formatters";
+import { Users, Award, Coins, Gift } from "lucide-react";
 
 const REPORT_TABS = [
   { id: "registrations", label: "Student Registrations" },
-  { id: "purchases", label: "Course Purchases" },
   { id: "referrals", label: "Referrals" },
   { id: "points", label: "Points Distribution" },
   { id: "attendance", label: "Attendance" },
   { id: "tasks", label: "Task Completion" },
-  { id: "redemptions", label: "Prize Redemptions" },
+  { id: "redemptions", label: "Certificate Claims" },
 ];
 
 export default function ReportsView() {
@@ -29,7 +26,7 @@ export default function ReportsView() {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState({
     students: [],
-    purchases: [],
+    certifications: STATIC_GLOBAL_CERTIFICATIONS,
     referrals: [],
     transactions: [],
     attendance: [],
@@ -44,7 +41,7 @@ export default function ReportsView() {
         setLoading(true);
         const [
           students,
-          purchases,
+          certRows,
           referrals,
           transactions,
           attendance,
@@ -52,17 +49,18 @@ export default function ReportsView() {
           redemptions,
         ] = await Promise.all([
           fetchCollection("students"),
-          fetchCollection("coursePurchases"),
+          fetchCollection("rewards"),
           fetchCollection("referrals"),
           fetchCollection("pointTransactions"),
-          fetchCollection("attendance", "date"),
+          fetchCollection("attendance"),
           fetchCollection("taskSubmissions"),
           fetchCollection("redemptions"),
         ]);
         if (!active) return;
         setData({
           students,
-          purchases,
+          certifications:
+            certRows.length > 0 ? certRows : STATIC_GLOBAL_CERTIFICATIONS,
           referrals,
           transactions,
           attendance,
@@ -79,10 +77,6 @@ export default function ReportsView() {
     };
   }, []);
 
-  const totalRevenue = data.purchases.reduce(
-    (sum, p) => sum + Number(p.amountPaid ?? p.price ?? 0),
-    0
-  );
   const totalPointsIssued = data.transactions.reduce(
     (sum, t) => sum + Number(t.pointsEarned || 0),
     0
@@ -106,10 +100,10 @@ export default function ReportsView() {
           accent="violet"
         />
         <StatCard
-          label="Purchase Revenue"
-          value={formatCurrency(totalRevenue)}
-          subtext={`${data.purchases.length} orders`}
-          icon={ShoppingBag}
+          label="Global Certifications"
+          value={formatNumber(data.certifications.length)}
+          subtext="Configured tracks"
+          icon={Award}
           accent="emerald"
         />
         <StatCard
@@ -120,9 +114,9 @@ export default function ReportsView() {
           accent="amber"
         />
         <StatCard
-          label="Tasks & Redemptions"
+          label="Tasks & Claims"
           value={`${approvedTasks} / ${data.redemptions.length}`}
-          subtext="Approved tasks / Prize requests"
+          subtext="Approved tasks / Certificate claims"
           icon={Gift}
           accent="blue"
         />
@@ -164,29 +158,6 @@ export default function ReportsView() {
             },
           ]}
           data={data.students}
-        />
-      )}
-
-      {activeTab === "purchases" && (
-        <DataTable
-          loading={loading}
-          columns={[
-            { key: "id", header: "Order ID" },
-            { key: "studentName", header: "Student" },
-            { key: "courseName", header: "Course" },
-            { key: "paymentMethod", header: "Method" },
-            {
-              key: "amountPaid",
-              header: "Amount",
-              render: (r) => formatCurrency(r.amountPaid ?? r.price ?? 0),
-            },
-            {
-              key: "paymentStatus",
-              header: "Status",
-              render: (r) => <StatusBadge status={r.paymentStatus || "Paid"} />,
-            },
-          ]}
-          data={data.purchases}
         />
       )}
 
@@ -243,12 +214,26 @@ export default function ReportsView() {
           loading={loading}
           columns={[
             { key: "studentName", header: "Student" },
-            { key: "course", header: "Course" },
-            { key: "date", header: "Date" },
+            {
+              key: "semester",
+              header: "Semester",
+              render: (r) => r.semester || r.course || "-",
+            },
+            {
+              key: "percentage",
+              header: "Attendance %",
+              render: (r) =>
+                r.percentage !== undefined ? `${r.percentage}%` : "-",
+            },
+            {
+              key: "pointsAwarded",
+              header: "Points",
+              render: (r) => `${r.pointsAwarded || 0} pts`,
+            },
             {
               key: "status",
               header: "Status",
-              render: (r) => <StatusBadge status={r.status} />,
+              render: (r) => <StatusBadge status={r.status || "Recorded"} />,
             },
           ]}
           data={data.attendance}
@@ -281,11 +266,15 @@ export default function ReportsView() {
           loading={loading}
           columns={[
             { key: "studentName", header: "Student" },
-            { key: "prizeName", header: "Prize" },
+            {
+              key: "prizeName",
+              header: "Certification",
+              render: (r) => r.prizeName || r.certificationName || "-",
+            },
             {
               key: "requiredPoints",
               header: "Points",
-              render: (r) => `${r.requiredPoints} pts`,
+              render: (r) => `${r.requiredPoints || 0} pts`,
             },
             {
               key: "status",
